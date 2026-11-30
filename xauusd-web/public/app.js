@@ -36,7 +36,7 @@ async function boot() {
   $('clearBtn').addEventListener('click', clearDesktop);
 
   pollDesktop();
-  setInterval(pollDesktop, 15000);
+  state.deskTimer = setInterval(pollDesktop, 15000);
 }
 
 function setupAuto() {
@@ -48,6 +48,14 @@ async function pollDesktop() {
   try {
     const st = await fetch('/api/desktop/status').then(r => r.json());
     state.desktop = st;
+    if (st.online) {
+      // hosted copy: no TradingView Desktop here, hide its controls and stop polling
+      $('desktop').classList.add('hidden');
+      document.querySelector('.desk-actions')?.classList.add('hidden');
+      $('deskMsg').textContent = 'Versi online — fitur gambar ke TradingView Desktop tersedia saat web dijalankan di laptop.';
+      clearInterval(state.deskTimer);
+      return;
+    }
     const pill = $('desktop');
     pill.className = 'pill ' + (st.connected ? 'pill-on' : 'pill-off');
     $('desktopText').textContent = st.connected ? `Desktop: ${st.symbol} · ${st.resolution}` : 'Desktop: tidak terhubung';

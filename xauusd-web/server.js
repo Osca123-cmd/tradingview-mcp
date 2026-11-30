@@ -3,6 +3,10 @@
  *   node xauusd-web/server.js   →  http://127.0.0.1:8790
  * Data: TradingView chart feed (candles) + TradingView scanner (technical ratings).
  * Optional: TradingView Desktop via CDP to read your chart symbol and draw the analysis on it.
+ *
+ * Online / public mode (XAU_PUBLIC=1, or automatically on Replit): listens on 0.0.0.0:$PORT,
+ * TradingView Desktop features are switched off, only the listed feeds are accepted and
+ * analyses are cached briefly so visitors can't hammer TradingView through this server.
  */
 import http from 'node:http';
 import { readFile } from 'node:fs/promises';
@@ -11,11 +15,15 @@ import { fileURLToPath } from 'node:url';
 import { fetchCandles } from './lib/tvfeed.js';
 import { getRatings } from './lib/scanner.js';
 import { analyze, TFS } from './lib/engine.js';
-import * as desktop from './lib/desktop.js';
 import { runBacktest } from './lib/backtest.js';
 
-const HOST = '127.0.0.1';
+const PUBLIC_MODE = process.env.XAU_PUBLIC === '1' || !!process.env.REPL_ID;
+const HOST = process.env.HOST || (PUBLIC_MODE ? '0.0.0.0' : '127.0.0.1');
 const PORT = Number(process.env.PORT) || 8790;
+const ANALYZE_TTL = PUBLIC_MODE ? 20000 : 0; // ms an analysis is reused per symbol
+
+// the Desktop bridge needs this repo's CDP core; load it only for local use
+const desktop = PUBLIC_MODE ? null : await import('./lib/desktop.js');
 const PUBLIC = join(dirname(fileURLToPath(import.meta.url)), 'public');
 const SYMBOL_RE = /^[A-Z0-9_]{1,20}:[A-Z0-9_.!]{1,20}$/;
 
@@ -29,6 +37,8 @@ export const SYMBOLS = [
 ];
 
 const lastAnalysis = new Map();
+const inflight = new Map(); // symbol -> { at, promise } (public-mode cache)
+const allowed = (symbol) => SYMBOL_RE.test(symbol) && (!PUBLIC_MODE || SYMBOLS.some(x => x.id === symbol));
 const backtests = new Map(); // symbol -> { at, promise }
 const BT_TTL = 6 * 3600 * 1000;
 
@@ -86,19 +96,30 @@ const server = http.createServer(async (req, res) => {
 
     if (url.pathname === '/api/analyze') {
       const symbol = (url.searchParams.get('symbol') || 'OANDA:XAUUSD').toUpperCase();
-      if (!SYMBOL_RE.test(symbol)) return send(res, 400, { error: 'symbol tidak valid' });
+      if (!allowed(symbol)) return send(res, 400, { error: 'symbol tidak valid' });
       const t0 = Date.now();
-      const result = await runAnalysis(symbol);
-      result.tookMs = Date.now() - t0;
+      let hit = inflight.get(symbol);
+      if (!hit || Date.now() - hit.at > ANALYZE_TTL) {
+        hit = { at: Date.now(), promise: runAnalysis(symbol) };
+        inflight.set(symbol, hit);
+        hit.promise.catch(() => inflight.delete(symbol));
+      }
+      const result = { ...(await hit.promise), tookMs: Date.now() - t0 };
       return send(res, 200, result);
     }
 
     if (url.pathname === '/api/backtest') {
       const symbol = (url.searchParams.get('symbol') || 'OANDA:XAUUSD').toUpperCase();
-      if (!SYMBOL_RE.test(symbol)) return send(res, 400, { error: 'symbol tidak valid' });
+      if (!allowed(symbol)) return send(res, 400, { error: 'symbol tidak valid' });
       const r = await getBacktest(symbol);
       const { symbol: sym, from, to, regimeTime, all, base, byRegime, split, ms } = r;
       return send(res, 200, { symbol: sym, from, to, regimeTime, all, base, byRegime, split, ms });
+    }
+
+    if (url.pathname.startsWith('/api/desktop/') && !desktop) {
+      return url.pathname === '/api/desktop/status'
+        ? send(res, 200, { connected: false, online: true, reason: 'Versi online: fitur TradingView Desktop hanya ada saat web dijalankan di laptop' })
+        : send(res, 403, { error: 'Tidak tersedia di versi online' });
     }
 
     if (url.pathname === '/api/desktop/status') return send(res, 200, await desktop.status());
@@ -129,5 +150,5 @@ const server = http.createServer(async (req, res) => {
 });
 
 server.listen(PORT, HOST, () => {
-  console.log(`XAUUSD Analyzer jalan di http://${HOST}:${PORT}`);
+  console.log(`XAUUSD Analyzer jalan di http://${HOST}:${PORT}${PUBLIC_MODE ? ' (mode online)' : ''}`);
 });

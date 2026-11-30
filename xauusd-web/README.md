@@ -8,6 +8,9 @@ node xauusd-web/server.js      # lalu buka http://127.0.0.1:8790
 
 Tidak butuh `npm install` (Node 22+). Tidak butuh login/API key.
 
+### Versi online
+Dengan `XAU_PUBLIC=1` (otomatis aktif di Replit), server listen di `0.0.0.0:$PORT`, fitur TradingView Desktop dimatikan, hanya feed di dropdown yang diterima, dan hasil analisa per feed di-cache 20 detik. Folder `xauusd-web/` cukup dijalankan sendiri dengan `npm start`.
+
 ## Sumber data
 - **Candle D1 / H4 / M30 / M5** — langsung dari feed chart TradingView (`data.tradingview.com`), simbol default `OANDA:XAUUSD` (bisa ganti feed broker di dropdown).
 - **Rating teknikal** M5 / M30 / H4 / D1 — TradingView scanner.
