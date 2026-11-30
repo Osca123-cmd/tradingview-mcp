@@ -1,0 +1,17 @@
+# Render blueprint for the XAUUSD Analyzer web app (xauusd-web/).
+# Deploy: https://render.com/deploy?repo=https://github.com/Osca123-cmd/tradingview-mcp
+services:
+  - type: web
+    name: xauusd-analyzer
+    runtime: node
+    plan: free
+    rootDir: xauusd-web
+    buildCommand: npm install --omit=dev
+    startCommand: npm start
+    healthCheckPath: /api/symbols
+    autoDeploy: true
+    envVars:
+      - key: NODE_VERSION
+        value: "22"
+      - key: XAU_PUBLIC   # online mode: no TradingView Desktop bridge, listed feeds only, short cache
+        value: "1"
