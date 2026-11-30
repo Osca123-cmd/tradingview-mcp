@@ -43,10 +43,11 @@ function stats(list, key = 'R') {
 
 /**
  * @param {string} SYMBOL
- * @param {{cfg?:object, mode?:'auto'|'limit'|'confirm'}} opts
+ * @param {{cfg?:object, mode?:'auto'|'limit'|'confirm', fetcher?:Function}} opts
+ *   fetcher: candle source with tvfeed.fetchCandles' signature (the static site passes Gate.io)
  */
-export async function runBacktest(SYMBOL, { cfg: CFG = {}, mode: MODE = 'auto' } = {}) {
-  const feed = await fetchCandles(SYMBOL, [
+export async function runBacktest(SYMBOL, { cfg: CFG = {}, mode: MODE = 'auto', fetcher = fetchCandles } = {}) {
+  const feed = await fetcher(SYMBOL, [
     { key: 'd1', tf: '1D', count: 800 },
     { key: 'h4', tf: '240', count: 4000 },
     { key: 'm30', tf: '30', count: 5000 },

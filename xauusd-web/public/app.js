@@ -13,12 +13,24 @@ const store = {
 const state = { data: null, tf: 'm30', dir: null, desktop: null, autoTimer: null, liveLoaded: false };
 
 /* ---------------- boot ---------------- */
+// static mode = served without our Node server (GitHub Pages): analysis runs in the browser
+let staticMod = null;
+
 async function boot() {
-  const syms = await fetch('/api/symbols').then(r => r.json()).catch(() => [{ id: 'OANDA:XAUUSD', name: 'OANDA' }]);
+  let syms;
+  try {
+    const r = await fetch('/api/symbols');
+    if (!r.ok || !(r.headers.get('content-type') || '').includes('json')) throw new Error('no api');
+    syms = await r.json();
+  } catch {
+    state.static = true;
+    staticMod = await import('./static.js');
+    syms = staticMod.SYMBOLS;
+  }
   const sel = $('symbol');
   sel.innerHTML = syms.map(s => `<option value="${esc(s.id)}">${esc(s.id)} · ${esc(s.name)}</option>`).join('');
-  sel.value = store.get('symbol', 'OANDA:XAUUSD');
-  if (!sel.value) sel.value = 'OANDA:XAUUSD';
+  sel.value = store.get('symbol', syms[0].id);
+  if (!sel.value) sel.value = syms[0].id;
   sel.addEventListener('change', () => { store.set('symbol', sel.value); state.liveLoaded = false; if (state.data) runAnalysis(); });
 
   $('balance').value = store.get('balance', 14);
@@ -46,13 +58,15 @@ function setupAuto() {
 
 async function pollDesktop() {
   try {
-    const st = await fetch('/api/desktop/status').then(r => r.json());
+    const st = state.static ? { connected: false, online: true } : await fetch('/api/desktop/status').then(r => r.json());
     state.desktop = st;
     if (st.online) {
       // hosted copy: no TradingView Desktop here, hide its controls and stop polling
       $('desktop').classList.add('hidden');
       document.querySelector('.desk-actions')?.classList.add('hidden');
-      $('deskMsg').textContent = 'Versi online — fitur gambar ke TradingView Desktop tersedia saat web dijalankan di laptop.';
+      $('deskMsg').textContent = state.static
+        ? 'Versi GitHub Pages — data XAUT/USDT Gate.io. Fitur gambar ke TradingView Desktop tersedia saat web dijalankan di laptop.'
+        : 'Versi online — fitur gambar ke TradingView Desktop tersedia saat web dijalankan di laptop.';
       clearInterval(state.deskTimer);
       return;
     }
@@ -85,9 +99,14 @@ async function runAnalysis() {
   if (!state.data) { $('empty').classList.add('hidden'); $('loading').classList.remove('hidden'); }
   try {
     const symbol = $('symbol').value;
-    const res = await fetch('/api/analyze?symbol=' + encodeURIComponent(symbol));
-    const data = await res.json();
-    if (!res.ok) throw new Error(data.error || 'Gagal analisa');
+    let data;
+    if (state.static) {
+      data = await staticMod.analyzeNow(symbol);
+    } else {
+      const res = await fetch('/api/analyze?symbol=' + encodeURIComponent(symbol));
+      data = await res.json();
+      if (!res.ok) throw new Error(data.error || 'Gagal analisa');
+    }
     state.data = data;
     if (!state.dir || !data.plans[state.dir]) state.dir = data.plans.primary;
     render();
@@ -137,7 +156,9 @@ async function loadBacktest() {
   try {
     if (!btCache[sym]) {
       el.textContent = 'Menghitung backtest di data TradingView (±10 detik)…';
-      btCache[sym] = fetch('/api/backtest?symbol=' + encodeURIComponent(sym)).then(async r => { const j = await r.json(); if (!r.ok) throw new Error(j.error); return j; });
+      btCache[sym] = state.static
+        ? staticMod.backtest(sym)
+        : fetch('/api/backtest?symbol=' + encodeURIComponent(sym)).then(async r => { const j = await r.json(); if (!r.ok) throw new Error(j.error); return j; });
     }
     const bt = await btCache[sym];
     if (state.data?.symbol !== sym) return;
@@ -327,7 +348,8 @@ function switchTf(tf) {
 function loadLive() {
   if (state.liveLoaded) return;
   state.liveLoaded = true;
-  const sym = $('symbol').value;
+  // static mode reads Gate.io XAUT; show the same market in the TradingView widget
+  const sym = state.static ? 'GATEIO:XAUTUSDT' : $('symbol').value;
   $('tvlive').innerHTML = '';
   const make = () => new TradingView.widget({
     container_id: 'tvlive', autosize: true, symbol: sym, interval: '30', timezone: 'Asia/Jakarta', theme: 'dark', style: '1',

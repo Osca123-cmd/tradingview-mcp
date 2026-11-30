@@ -8,6 +8,9 @@ node xauusd-web/server.js      # lalu buka http://127.0.0.1:8790
 
 Tidak butuh `npm install` (Node 22+). Tidak butuh login/API key.
 
+### Versi GitHub Pages (tanpa server)
+`node xauusd-web/build-pages.mjs` membuat `xauusd-web/dist/` (halaman + `lib/`), yang dipublikasikan di branch `gh-pages`. Tanpa server, semua analisa dan backtest berjalan di browser. Feed chart TradingView menolak koneksi dari `github.io`, jadi candle diambil dari **Gate.io XAUT/USDT** (token emas). Harganya bisa selisih beberapa dolar dari XAUUSD broker, tetap bergerak di akhir pekan, dan history-nya ±3 bulan. Backtest di data ini (30 Nov 2026) **negatif** (104 trade, −0.23R/trade), berbeda dengan feed TradingView. Untuk keputusan trading, pakai versi laptop.
+
 ### Versi online
 Dengan `XAU_PUBLIC=1` (otomatis aktif di Replit), server listen di `0.0.0.0:$PORT`, fitur TradingView Desktop dimatikan, hanya feed di dropdown yang diterima, dan hasil analisa per feed di-cache 20 detik. Folder `xauusd-web/` cukup dijalankan sendiri dengan `npm start`.
 

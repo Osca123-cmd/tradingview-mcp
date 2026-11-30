@@ -22,7 +22,8 @@ export async function getRatings(symbol) {
     try {
       const res = await fetch(`https://scanner.tradingview.com/${market}/scan`, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        // text/plain keeps browser requests "simple" (the scanner's CORS preflight doesn't allow Content-Type)
+        headers: { 'Content-Type': 'text/plain;charset=UTF-8' },
         body: JSON.stringify({ symbols: { tickers: [symbol] }, columns: cols }),
         signal: AbortSignal.timeout(8000),
       });
