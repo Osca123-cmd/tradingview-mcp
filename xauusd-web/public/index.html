@@ -1,0 +1,169 @@
+<!doctype html>
+<html lang="id">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>XAUUSD Analyzer</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="style.css">
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='7' fill='%23e9b949'/><text x='16' y='22' font-size='14' font-family='Arial' font-weight='700' text-anchor='middle' fill='%230b0d10'>Au</text></svg>">
+</head>
+<body>
+  <header class="top">
+    <div class="brand">
+      <div class="logo">Au</div>
+      <div>
+        <div class="brand-title">XAUUSD Analyzer</div>
+        <div class="brand-sub">SMC · Supply/Demand · FVG · Liquidity — data TradingView</div>
+      </div>
+    </div>
+    <div class="controls">
+      <label class="field">
+        <span>Feed</span>
+        <select id="symbol"></select>
+      </label>
+      <div id="desktop" class="pill pill-off" title="Status TradingView Desktop">
+        <span class="dot"></span><span id="desktopText">Desktop: cek…</span>
+      </div>
+      <label class="toggle" title="Analisa ulang otomatis tiap 5 menit">
+        <input type="checkbox" id="auto"> <span>Auto 5m</span>
+      </label>
+      <button id="analyze" class="btn-gold">
+        <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path fill="currentColor" d="M3 17l6-6 4 4 8-8v5h2V3h-9v2h5l-6 6-4-4-7.4 7.4z"/></svg>
+        <span>ANALISA MARKET</span>
+      </button>
+    </div>
+  </header>
+
+  <main id="app">
+    <section id="empty" class="empty">
+      <div class="empty-card">
+        <div class="empty-icon">Au</div>
+        <h1>Klik <em>Analisa Market</em> untuk membaca XAUUSD</h1>
+        <p>Data candle D1 · H4 · M30 · M5 diambil langsung dari feed chart TradingView, ditambah rating teknikal TradingView. Struktur dibaca dari H4 + M30, entry divalidasi di M5.</p>
+        <ul class="empty-list">
+          <li>Trend H4/M30 dinyatakan di awal (NAIK / TURUN / SIDEWAYS)</li>
+          <li>Zona supply/demand, FVG, BOS/CHoCH, liquidity &amp; sweep</li>
+          <li>Entry dalam zona, scale-in, SL anti stop-hunt, TP bertahap (TP1 ≥ 1:1.5)</li>
+          <li>Kalau TradingView Desktop terhubung: peta bisa langsung digambar di chart kamu</li>
+        </ul>
+      </div>
+    </section>
+
+    <section id="loading" class="loading hidden">
+      <div class="spinner"></div>
+      <div id="loadingText">Mengambil data TradingView…</div>
+    </section>
+
+    <section id="error" class="error hidden"></section>
+
+    <section id="result" class="hidden">
+      <div class="hero">
+        <div class="hero-price">
+          <div class="label" id="symLabel">OANDA:XAUUSD</div>
+          <div class="price mono" id="price">—</div>
+          <div class="muted small" id="updated">—</div>
+        </div>
+        <div class="hero-trend">
+          <div class="label">Kondisi market</div>
+          <div class="trend" id="trend">—</div>
+          <div class="muted small" id="trendSub"></div>
+        </div>
+        <div class="hero-pd">
+          <div class="label">Premium / Discount (range H4)</div>
+          <div class="pdbar"><div class="pd-eq"></div><div class="pd-mark" id="pdMark"></div></div>
+          <div class="pd-scale mono small"><span id="pdLow">—</span><span id="pdZone" class="pd-zone">—</span><span id="pdHigh">—</span></div>
+        </div>
+        <div class="hero-ratings" id="ratings"></div>
+      </div>
+
+      <div class="card playbook" id="playbook">
+        <div class="pb-main">
+          <div class="label">Strategi untuk kondisi ini</div>
+          <div class="pb-name" id="pbName">—</div>
+          <p class="pb-sum" id="pbSum"></p>
+          <div class="pb-why small muted" id="pbWhy"></div>
+        </div>
+        <div class="pb-manage">
+          <div class="label">Kelola posisi</div>
+          <ul id="pbManage"></ul>
+        </div>
+        <div class="pb-bt">
+          <div class="label">Bukti backtest (5 bulan, walk-forward)</div>
+          <div id="pbBt" class="small muted">Menghitung backtest…</div>
+        </div>
+      </div>
+
+      <div class="grid">
+        <div class="card chart-card">
+          <div class="card-head">
+            <div class="tabs" id="chartTabs">
+              <button data-tf="h4">H4</button>
+              <button data-tf="m30" class="active">M30</button>
+              <button data-tf="m5">M5</button>
+              <button data-tf="live" class="live-tab">TradingView Live</button>
+            </div>
+            <div class="legend small">
+              <span><i class="sw sw-demand"></i>Demand</span>
+              <span><i class="sw sw-supply"></i>Supply</span>
+              <span><i class="sw sw-fvg"></i>FVG</span>
+              <span><i class="sw sw-entry"></i>Entry</span>
+            </div>
+          </div>
+          <div class="chart-wrap">
+            <div id="chart"></div>
+            <canvas id="overlay"></canvas>
+            <div id="tvlive" class="hidden"></div>
+          </div>
+        </div>
+
+        <div class="card plan-card">
+          <div class="card-head">
+            <div class="tabs" id="planTabs">
+              <button data-dir="buy">BUY</button>
+              <button data-dir="sell">SELL</button>
+            </div>
+            <span id="gradeBadge" class="grade">—</span>
+          </div>
+          <div id="plan"></div>
+          <div class="calc">
+            <div class="calc-title">Kalkulator lot</div>
+            <div class="calc-row">
+              <label class="field"><span>Modal ($)</span><input type="number" id="balance" min="1" step="1" value="14"></label>
+              <label class="field"><span>Risk (%)</span><input type="number" id="riskPct" min="0.5" max="100" step="0.5" value="5"></label>
+            </div>
+            <div id="calcOut" class="calc-out small"></div>
+          </div>
+          <div class="desk-actions">
+            <button id="drawBtn" class="btn-ghost">Gambar di TradingView Desktop</button>
+            <button id="clearBtn" class="btn-ghost subtle">Hapus gambar</button>
+          </div>
+          <div id="deskMsg" class="small muted"></div>
+        </div>
+      </div>
+
+      <div class="grid3">
+        <div class="card">
+          <div class="card-title">Ringkasan analisa</div>
+          <ol id="narrative" class="narrative"></ol>
+        </div>
+        <div class="card">
+          <div class="card-title">Multi-timeframe</div>
+          <div class="table-wrap"><table class="mtf" id="mtf"></table></div>
+        </div>
+        <div class="card">
+          <div class="card-title">Level kunci &amp; likuiditas</div>
+          <div id="levels" class="levels"></div>
+        </div>
+      </div>
+
+      <p class="disclaimer small muted">Analisa otomatis berbasis aturan (bukan saran investasi). Selalu cek ulang di chart, tunggu candle close, dan pakai risk yang kamu sanggup tanggung. <span id="source"></span></p>
+    </section>
+  </main>
+
+  <script src="https://unpkg.com/lightweight-charts@4.1.3/dist/lightweight-charts.standalone.production.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>

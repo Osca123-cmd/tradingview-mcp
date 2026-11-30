@@ -1,0 +1,133 @@
+/**
+ * XAUUSD Analyzer — local web app.
+ *   node xauusd-web/server.js   →  http://127.0.0.1:8790
+ * Data: TradingView chart feed (candles) + TradingView scanner (technical ratings).
+ * Optional: TradingView Desktop via CDP to read your chart symbol and draw the analysis on it.
+ */
+import http from 'node:http';
+import { readFile } from 'node:fs/promises';
+import { extname, join, dirname, normalize } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { fetchCandles } from './lib/tvfeed.js';
+import { getRatings } from './lib/scanner.js';
+import { analyze, TFS } from './lib/engine.js';
+import * as desktop from './lib/desktop.js';
+import { runBacktest } from './lib/backtest.js';
+
+const HOST = '127.0.0.1';
+const PORT = Number(process.env.PORT) || 8790;
+const PUBLIC = join(dirname(fileURLToPath(import.meta.url)), 'public');
+const SYMBOL_RE = /^[A-Z0-9_]{1,20}:[A-Z0-9_.!]{1,20}$/;
+
+export const SYMBOLS = [
+  { id: 'OANDA:XAUUSD', name: 'OANDA' },
+  { id: 'FOREXCOM:XAUUSD', name: 'FOREX.com' },
+  { id: 'PEPPERSTONE:XAUUSD', name: 'Pepperstone' },
+  { id: 'ICMARKETS:XAUUSD', name: 'IC Markets' },
+  { id: 'FX:XAUUSD', name: 'FXCM' },
+  { id: 'TVC:GOLD', name: 'TVC Gold (CFD)' },
+];
+
+const lastAnalysis = new Map();
+const backtests = new Map(); // symbol -> { at, promise }
+const BT_TTL = 6 * 3600 * 1000;
+
+function getBacktest(symbol) {
+  const hit = backtests.get(symbol);
+  if (hit && Date.now() - hit.at < BT_TTL) return hit.promise;
+  const promise = runBacktest(symbol).catch((e) => { backtests.delete(symbol); throw e; });
+  backtests.set(symbol, { at: Date.now(), promise });
+  return promise;
+}
+
+async function runAnalysis(symbol) {
+  const specs = Object.entries(TFS).map(([key, t]) => ({ key, tf: t.tv, count: t.count }));
+  const [feed, ratings] = await Promise.all([fetchCandles(symbol, specs), getRatings(symbol).catch(() => null)]);
+  const missing = specs.filter(s => !feed.series[s.key]?.length).map(s => TFS[s.key].label);
+  if (missing.includes('H4') || missing.includes('M30') || missing.includes('M5')) {
+    throw new Error(`Data TradingView tidak lengkap (${missing.join(', ')} kosong) — coba lagi atau ganti feed`);
+  }
+  const result = analyze(feed.series, ratings, symbol);
+  result.source = {
+    feed: 'TradingView chart feed (data.tradingview.com)',
+    ratings: ratings ? 'TradingView scanner' : 'tidak tersedia',
+    description: feed.symbolInfo?.description, exchange: feed.symbolInfo?.exchange,
+    missing,
+  };
+  lastAnalysis.set(symbol, result);
+  return result;
+}
+
+function send(res, code, body, type = 'application/json; charset=utf-8') {
+  res.writeHead(code, { 'Content-Type': type, 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff' });
+  res.end(typeof body === 'string' || Buffer.isBuffer(body) ? body : JSON.stringify(body));
+}
+
+async function readJson(req) {
+  let raw = '';
+  for await (const chunk of req) { raw += chunk; if (raw.length > 1e5) throw new Error('body too large'); }
+  return raw ? JSON.parse(raw) : {};
+}
+
+const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.svg': 'image/svg+xml', '.png': 'image/png', '.ico': 'image/x-icon' };
+
+const server = http.createServer(async (req, res) => {
+  const url = new URL(req.url, `http://${req.headers.host}`);
+  try {
+    // POSTs only from our own page (blocks cross-site requests to localhost)
+    if (req.method === 'POST') {
+      const origin = req.headers.origin;
+      if ((origin && origin !== `http://${req.headers.host}`) || !String(req.headers['content-type']).includes('application/json')) {
+        return send(res, 403, { error: 'forbidden' });
+      }
+    }
+
+    if (url.pathname === '/api/symbols') return send(res, 200, SYMBOLS);
+
+    if (url.pathname === '/api/analyze') {
+      const symbol = (url.searchParams.get('symbol') || 'OANDA:XAUUSD').toUpperCase();
+      if (!SYMBOL_RE.test(symbol)) return send(res, 400, { error: 'symbol tidak valid' });
+      const t0 = Date.now();
+      const result = await runAnalysis(symbol);
+      result.tookMs = Date.now() - t0;
+      return send(res, 200, result);
+    }
+
+    if (url.pathname === '/api/backtest') {
+      const symbol = (url.searchParams.get('symbol') || 'OANDA:XAUUSD').toUpperCase();
+      if (!SYMBOL_RE.test(symbol)) return send(res, 400, { error: 'symbol tidak valid' });
+      const r = await getBacktest(symbol);
+      const { symbol: sym, from, to, regimeTime, all, base, byRegime, split, ms } = r;
+      return send(res, 200, { symbol: sym, from, to, regimeTime, all, base, byRegime, split, ms });
+    }
+
+    if (url.pathname === '/api/desktop/status') return send(res, 200, await desktop.status());
+
+    if (url.pathname === '/api/desktop/draw' && req.method === 'POST') {
+      const body = await readJson(req);
+      const symbol = String(body.symbol || 'OANDA:XAUUSD').toUpperCase();
+      const a = lastAnalysis.get(symbol);
+      if (!a) return send(res, 409, { error: 'Jalankan Analisa Market dulu' });
+      return send(res, 200, await desktop.drawAnalysis(a, { which: body.which === 'both' ? 'both' : 'primary' }));
+    }
+
+    if (url.pathname === '/api/desktop/clear' && req.method === 'POST') {
+      return send(res, 200, { removed: await desktop.clearOurDrawings() });
+    }
+
+    // static files
+    const rel = url.pathname === '/' ? 'index.html' : normalize(decodeURIComponent(url.pathname)).replace(/^[\\/]+/, '');
+    if (rel.includes('..')) return send(res, 400, 'bad path', 'text/plain');
+    const file = join(PUBLIC, rel);
+    const data = await readFile(file).catch(() => null);
+    if (!data) return send(res, 404, 'not found', 'text/plain');
+    return send(res, 200, data, MIME[extname(file)] || 'application/octet-stream');
+  } catch (e) {
+    console.error('[xauusd-web]', e);
+    return send(res, 500, { error: e.message || String(e) });
+  }
+});
+
+server.listen(PORT, HOST, () => {
+  console.log(`XAUUSD Analyzer jalan di http://${HOST}:${PORT}`);
+});
