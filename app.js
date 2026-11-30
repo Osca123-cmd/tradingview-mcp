@@ -26,6 +26,7 @@ async function boot() {
     state.static = true;
     staticMod = await import('./static.js');
     syms = staticMod.SYMBOLS;
+    $('brandSub').textContent = 'SMC · Supply/Demand · FVG · Liquidity — data Gate.io XAUT + rating TradingView';
   }
   const sel = $('symbol');
   sel.innerHTML = syms.map(s => `<option value="${esc(s.id)}">${esc(s.id)} · ${esc(s.name)}</option>`).join('');
@@ -179,7 +180,7 @@ async function loadBacktest() {
     } else note = `${REGIME_NAMES[cur]}: sampel backtest terlalu sedikit — anggap edge belum terbukti, lot kecil.`;
     el.innerHTML = `${rows}<div class="bt-row"><span><b>Semua</b></span>${fr(bt.all)}</div>
       <div class="bt-note ${c?.adaptive?.avg > 0 ? '' : 'muted'}">${esc(note)}</div>
-      <div class="bt-note muted">Periode ${new Date(bt.from * 1000).toLocaleDateString('id-ID')} – ${new Date(bt.to * 1000).toLocaleDateString('id-ID')}, data ${esc(bt.symbol)}, simulasi M30 + spread 0.3. Hasil masa lalu bukan jaminan.</div>`;
+      <div class="bt-note muted">Periode ${Math.round((bt.to - bt.from) / (30 * 86400))} bulan: ${new Date(bt.from * 1000).toLocaleDateString('id-ID')} – ${new Date(bt.to * 1000).toLocaleDateString('id-ID')}, data ${esc(bt.symbol)}, simulasi M30 + spread 0.3. Hasil masa lalu bukan jaminan.</div>`;
   } catch (e) {
     delete btCache[sym];
     el.textContent = 'Backtest gagal: ' + e.message;
