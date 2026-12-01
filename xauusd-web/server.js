@@ -16,6 +16,7 @@ import { fetchCandles } from './lib/tvfeed.js';
 import { getRatings } from './lib/scanner.js';
 import { analyze, TFS } from './lib/engine.js';
 import { runBacktest } from './lib/backtest.js';
+import { SYMBOLS, shiftSeries, MAX_OFFSET } from './lib/symbols.js';
 
 const PUBLIC_MODE = process.env.XAU_PUBLIC === '1' || !!process.env.REPL_ID;
 const HOST = process.env.HOST || (PUBLIC_MODE ? '0.0.0.0' : '127.0.0.1');
@@ -27,14 +28,6 @@ const desktop = PUBLIC_MODE ? null : await import('./lib/desktop.js');
 const PUBLIC = join(dirname(fileURLToPath(import.meta.url)), 'public');
 const SYMBOL_RE = /^[A-Z0-9_]{1,20}:[A-Z0-9_.!]{1,20}$/;
 
-export const SYMBOLS = [
-  { id: 'OANDA:XAUUSD', name: 'OANDA' },
-  { id: 'FOREXCOM:XAUUSD', name: 'FOREX.com' },
-  { id: 'PEPPERSTONE:XAUUSD', name: 'Pepperstone' },
-  { id: 'ICMARKETS:XAUUSD', name: 'IC Markets' },
-  { id: 'FX:XAUUSD', name: 'FXCM' },
-  { id: 'TVC:GOLD', name: 'TVC Gold (CFD)' },
-];
 
 const lastAnalysis = new Map();
 const inflight = new Map(); // symbol -> { at, promise } (public-mode cache)
@@ -50,21 +43,26 @@ function getBacktest(symbol) {
   return promise;
 }
 
-async function runAnalysis(symbol) {
+/**
+ * @param offset broker calibration in dollars (MetaTrader price minus feed price); shifts every level.
+ * The desktop drawing keeps the unshifted copy, because TradingView's chart shows the feed's own prices.
+ */
+async function runAnalysis(symbol, offset = 0) {
   const specs = Object.entries(TFS).map(([key, t]) => ({ key, tf: t.tv, count: t.count }));
   const [feed, ratings] = await Promise.all([fetchCandles(symbol, specs), getRatings(symbol).catch(() => null)]);
   const missing = specs.filter(s => !feed.series[s.key]?.length).map(s => TFS[s.key].label);
   if (missing.includes('H4') || missing.includes('M30') || missing.includes('M5')) {
     throw new Error(`Data TradingView tidak lengkap (${missing.join(', ')} kosong) — coba lagi atau ganti feed`);
   }
-  const result = analyze(feed.series, ratings, symbol);
+  const result = analyze(shiftSeries(feed.series, offset), ratings, symbol);
+  result.offset = offset;
   result.source = {
     feed: 'TradingView chart feed (data.tradingview.com)',
     ratings: ratings ? 'TradingView scanner' : 'tidak tersedia',
     description: feed.symbolInfo?.description, exchange: feed.symbolInfo?.exchange,
     missing,
   };
-  lastAnalysis.set(symbol, result);
+  lastAnalysis.set(symbol, offset ? analyze(feed.series, ratings, symbol) : result);
   return result;
 }
 
@@ -97,12 +95,15 @@ const server = http.createServer(async (req, res) => {
     if (url.pathname === '/api/analyze') {
       const symbol = (url.searchParams.get('symbol') || 'OANDA:XAUUSD').toUpperCase();
       if (!allowed(symbol)) return send(res, 400, { error: 'symbol tidak valid' });
+      const offset = Math.round(Number(url.searchParams.get('offset') || 0) * 100) / 100;
+      if (!Number.isFinite(offset) || Math.abs(offset) > MAX_OFFSET) return send(res, 400, { error: `offset harus antara -${MAX_OFFSET} dan ${MAX_OFFSET}` });
       const t0 = Date.now();
-      let hit = inflight.get(symbol);
+      const key = `${symbol}|${offset}`;
+      let hit = inflight.get(key);
       if (!hit || Date.now() - hit.at > ANALYZE_TTL) {
-        hit = { at: Date.now(), promise: runAnalysis(symbol) };
-        inflight.set(symbol, hit);
-        hit.promise.catch(() => inflight.delete(symbol));
+        hit = { at: Date.now(), promise: runAnalysis(symbol, offset) };
+        inflight.set(key, hit);
+        hit.promise.catch(() => inflight.delete(key));
       }
       const result = { ...(await hit.promise), tookMs: Date.now() - t0 };
       return send(res, 200, result);
