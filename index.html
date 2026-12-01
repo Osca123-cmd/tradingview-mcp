@@ -65,6 +65,12 @@
           <div class="label" id="symLabel">OANDA:XAUUSD</div>
           <div class="price mono" id="price">—</div>
           <div class="muted small" id="updated">—</div>
+          <div class="mt-sync">
+            <input id="mtPrice" type="number" step="0.01" inputmode="decimal" placeholder="Harga MT" aria-label="Harga XAUUSD di MetaTrader">
+            <button id="mtSync" class="btn-ghost" title="Geser semua level ke harga broker kamu">Sinkron MT</button>
+            <button id="mtReset" class="btn-ghost subtle" title="Hapus koreksi MT">Reset</button>
+          </div>
+          <div class="small muted" id="syncInfo"></div>
         </div>
         <div class="hero-trend">
           <div class="label">Kondisi market</div>

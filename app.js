@@ -26,7 +26,7 @@ async function boot() {
     state.static = true;
     staticMod = await import('./static.js');
     syms = staticMod.SYMBOLS;
-    $('brandSub').textContent = 'SMC · Supply/Demand · FVG · Liquidity — data Gate.io XAUT + rating TradingView';
+    $('brandSub').textContent = 'SMC · Supply/Demand · FVG · Liquidity — candle Gate.io XAUT, disinkronkan ke harga broker TradingView';
   }
   const sel = $('symbol');
   sel.innerHTML = syms.map(s => `<option value="${esc(s.id)}">${esc(s.id)} · ${esc(s.name)}</option>`).join('');
@@ -39,6 +39,9 @@ async function boot() {
   for (const id of ['balance', 'riskPct']) $(id).addEventListener('input', () => { store.set(id, +$(id).value); renderCalc(); });
 
   $('analyze').addEventListener('click', runAnalysis);
+  $('mtSync').addEventListener('click', syncToMT);
+  $('mtReset').addEventListener('click', resetMT);
+  $('mtPrice').addEventListener('keydown', (e) => { if (e.key === 'Enter') syncToMT(); });
   $('auto').checked = store.get('auto', false);
   $('auto').addEventListener('change', () => { store.set('auto', $('auto').checked); setupAuto(); });
   setupAuto();
@@ -66,7 +69,7 @@ async function pollDesktop() {
       $('desktop').classList.add('hidden');
       document.querySelector('.desk-actions')?.classList.add('hidden');
       $('deskMsg').textContent = state.static
-        ? 'Versi GitHub Pages — data XAUT/USDT Gate.io. Fitur gambar ke TradingView Desktop tersedia saat web dijalankan di laptop.'
+        ? 'Versi GitHub Pages — candle XAUT disinkronkan ke harga broker. Fitur gambar ke TradingView Desktop tersedia saat web dijalankan di laptop.'
         : 'Versi online — fitur gambar ke TradingView Desktop tersedia saat web dijalankan di laptop.';
       clearInterval(state.deskTimer);
       return;
@@ -91,6 +94,36 @@ async function pollDesktop() {
   } catch { /* server restarting */ }
 }
 
+/* ---------------- MetaTrader sync ---------------- */
+const offsetOf = (sym) => Number(store.get('offset.' + sym, 0)) || 0;
+
+async function syncToMT() {
+  const mt = Number($('mtPrice').value);
+  if (!state.data) { $('syncInfo').textContent = 'Klik Analisa Market dulu, lalu masukkan harga MetaTrader.'; return; }
+  if (!Number.isFinite(mt) || mt <= 0) { $('syncInfo').textContent = 'Masukkan harga XAUUSD yang tampil di MetaTrader kamu sekarang.'; return; }
+  const feedPrice = state.data.price - (state.data.offset || 0); // feed price before any MT correction
+  const off = Math.round((mt - feedPrice) * 100) / 100;
+  if (Math.abs(off) > 50) { $('syncInfo').textContent = `Selisih ${fmt(off)} terlalu besar — cek lagi harga MT-nya (XAUUSD, bukan pair lain).`; return; }
+  store.set('offset.' + state.data.symbol, off);
+  $('mtPrice').value = '';
+  await runAnalysis();
+}
+
+async function resetMT() {
+  if (!state.data) return;
+  store.set('offset.' + state.data.symbol, 0);
+  await runAnalysis();
+}
+
+function renderSyncInfo() {
+  const d = state.data;
+  const parts = [];
+  if (d.sync) parts.push(`XAUT→${esc(d.symbol.split(':')[0])} <b>${d.sync.shift >= 0 ? '+' : ''}${fmt(d.sync.shift)}</b>`);
+  if (d.offset) parts.push(`koreksi MT <b>${d.offset >= 0 ? '+' : ''}${fmt(d.offset)}</b> (semua level ikut digeser)`);
+  else parts.push('harga = feed broker; ketik harga MT lalu Sinkron kalau beda');
+  $('syncInfo').innerHTML = parts.join(' · ');
+}
+
 /* ---------------- analysis ---------------- */
 async function runAnalysis() {
   const btn = $('analyze');
@@ -102,9 +135,9 @@ async function runAnalysis() {
     const symbol = $('symbol').value;
     let data;
     if (state.static) {
-      data = await staticMod.analyzeNow(symbol);
+      data = await staticMod.analyzeNow(symbol, offsetOf(symbol));
     } else {
-      const res = await fetch('/api/analyze?symbol=' + encodeURIComponent(symbol));
+      const res = await fetch('/api/analyze?symbol=' + encodeURIComponent(symbol) + '&offset=' + offsetOf(symbol));
       data = await res.json();
       if (!res.ok) throw new Error(data.error || 'Gagal analisa');
     }
@@ -126,6 +159,7 @@ async function runAnalysis() {
 function render() {
   $('result').classList.remove('hidden');
   renderHero();
+  renderSyncInfo();
   renderPlaybook();
   renderPlan();
   renderNarrative();
@@ -349,8 +383,8 @@ function switchTf(tf) {
 function loadLive() {
   if (state.liveLoaded) return;
   state.liveLoaded = true;
-  // static mode reads Gate.io XAUT; show the same market in the TradingView widget
-  const sym = state.static ? 'GATEIO:XAUTUSDT' : $('symbol').value;
+  // the widget shows the broker feed the analysis is synced to
+  const sym = $('symbol').value;
   $('tvlive').innerHTML = '';
   const make = () => new TradingView.widget({
     container_id: 'tvlive', autosize: true, symbol: sym, interval: '30', timezone: 'Asia/Jakarta', theme: 'dark', style: '1',
