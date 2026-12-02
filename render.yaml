@@ -1,4 +1,5 @@
-# Render blueprint for the XAUUSD Analyzer web app (xauusd-web/).
+# Render blueprint for the XAUUSD Analyzer + Auto Trading web app (xauusd-web/).
+# Dashboard: https://<service>.onrender.com/bot.html — MT5 EA ServerURL: https://<service>.onrender.com/api/bridge/sync
 # Deploy: https://render.com/deploy?repo=https://github.com/Osca123-cmd/tradingview-mcp
 services:
   - type: web
@@ -15,3 +16,5 @@ services:
         value: "22"
       - key: XAU_PUBLIC   # online mode: no TradingView Desktop bridge, listed feeds only, short cache
         value: "1"
+      - key: BOT_TOKEN    # auto trading: dashboard login + EA BotToken (Render generates it; copy it from the Environment tab)
+        generateValue: true

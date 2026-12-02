@@ -50,7 +50,14 @@ Jalankan web di **PC/VPS Windows yang sama dengan MT5** dan biarkan menyala. Web
 2. Tools → Options → Expert Advisors: centang *Allow algorithmic trading* dan *Allow WebRequest for listed URL*, tambahkan `http://127.0.0.1`.
 3. Seret EA ke chart XAUUSD (XAUUSDm / GOLD juga bisa), isi `BotToken` dari dashboard. Tombol Algo Trading harus hijau.
 
-**Online (Render/VPS publik):** set `BOT_TOKEN` (wajib) — dashboard minta token, EA pakai `ServerURL=https://domain-kamu/api/bridge/sync`. State bot disimpan di `xauusd-web/.bot/state.json` (`BOT_DIR` untuk mengganti).
+**Online di Render (kode tetap di GitHub, auto-deploy tiap push ke `main`)** — GitHub Pages tidak bisa dipakai untuk bot karena Pages hanya file statis, sedangkan bot butuh server yang menyala terus.
+1. Buka https://render.com/deploy?repo=https://github.com/Osca123-cmd/tradingview-mcp, login pakai GitHub, klik **Apply**. `render.yaml` membuat service `xauusd-analyzer` (gratis) dan `BOT_TOKEN` acak.
+2. Ambil token di Render → service → **Environment** → `BOT_TOKEN`.
+3. Dashboard: `https://<nama-service>.onrender.com/bot.html`, masukkan token. Bisa dibuka dari HP.
+4. MT5: izinkan WebRequest ke `https://<nama-service>.onrender.com`, lalu di EA isi `ServerURL=https://<nama-service>.onrender.com/api/bridge/sync` dan `BotToken` = token tadi.
+5. MT5 tetap harus menyala 24 jam (PC/VPS) — EA yang mengirim order ke broker. Selama EA polling, service gratis Render tidak tidur.
+
+Catatan Render gratis: disk tidak permanen. Setelah deploy/restart, pengaturan kembali default dan bot **OFF** (nyalakan lagi di dashboard); posisi bot yang masih terbuka otomatis diambil alih lagi dari magic number, dan SL/TP-nya tetap tersimpan di broker. Di PC/VPS sendiri state disimpan di `xauusd-web/.bot/state.json` (`BOT_DIR` untuk mengganti).
 
 Tes: `cd xauusd-web && npm test` (logika keputusan + simulasi EA). File: `lib/autotrader.js` (keputusan, tanpa I/O), `lib/bot.js` (runtime + protokol EA), `public/bot.*` (dashboard), `mt5/XAU_AI_Bridge.mq5` (EA).
 

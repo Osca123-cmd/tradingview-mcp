@@ -217,12 +217,12 @@ export function manageSetup(setup, broker, s, now = Date.now()) {
   const next = { ...setup };
 
   if (pos.length) next.filled = true;
-  if (!next.tp1Hit && px && (isBuy ? px >= setup.tp1 : px <= setup.tp1)) {
+  if (!next.tp1Hit && px && setup.tp1 && (isBuy ? px >= setup.tp1 : px <= setup.tp1)) {
     next.tp1Hit = true;
     events.push(next.filled ? `TP1 ${setup.tp1} tercapai — sisa layer ke break-even` : `Harga lari ke TP1 ${setup.tp1} sebelum terisi — setup dibatalkan`);
   }
   // a TP1 layer the broker closed (gone, price nearer TP than SL) also means TP1 traded — covers a quick wick between syncs
-  if (!next.tp1Hit && px) {
+  if (!next.tp1Hit && px && setup.tp1) {
     // ignore tickets the bot (or the kill switch) closed itself; price must be past halfway from the fill to TP1
     const closedByUs = new Set(setup.botClosed || []);
     const gone = (setup.seen || []).filter(t => t.pos && Math.abs(t.tp - setup.tp1) < 0.01 && !closedByUs.has(t.ticket) && !pos.some(p => p.ticket === t.ticket));
@@ -243,7 +243,7 @@ export function manageSetup(setup, broker, s, now = Date.now()) {
     }
   } else {
     const age = now - setup.createdAt;
-    const beyondSl = px && (isBuy ? px <= setup.sl : px >= setup.sl);
+    const beyondSl = px && setup.sl && (isBuy ? px <= setup.sl : px >= setup.sl);
     for (const o of ord) {
       if (age > s.orderTtlH * 3600e3) commands.push({ action: 'CANCEL', ticket: o.ticket, why: `Order lebih dari ${s.orderTtlH} jam` });
       else if (beyondSl) commands.push({ action: 'CANCEL', ticket: o.ticket, why: 'Harga menembus SL setup' });
@@ -264,4 +264,28 @@ export function manageSetup(setup, broker, s, now = Date.now()) {
   if (pos.length || ord.length) next.confirmed = true;
   next.seen = [...pos.map(p => ({ ticket: p.ticket, tp: p.tp, open: p.price_open, pos: true })), ...ord.map(o => ({ ticket: o.ticket }))];
   return { commands, setup: next, events };
+}
+
+/**
+ * Rebuild the live setup from the bot's own tickets after the server lost its state (a restart on a host
+ * without a persistent disk): direction from the order type, shared SL, nearest TP = TP1, farthest = final.
+ * Layers already at break-even mean TP1 was reached.
+ */
+export function adoptSetup(positions, orders, now = Date.now()) {
+  const all = [...positions, ...orders];
+  if (!all.length) return null;
+  const isBuy = /^BUY/.test(all[0].type);
+  const tps = [...new Set(all.map(x => x.tp).filter(v => v > 0))].sort((a, b) => (isBuy ? a - b : b - a));
+  const sls = all.map(x => x.sl).filter(v => v > 0);
+  const prices = all.map(x => x.price_open ?? x.price);
+  const times = all.map(x => x.time ?? x.time_setup).filter(v => v > 0);
+  const id = all.map(x => parseComment(x.comment)?.setupId).find(Boolean) || 'adopt';
+  const atBe = positions.some(p => p.sl > 0 && (isBuy ? p.sl >= p.price_open : p.sl <= p.price_open));
+  return {
+    id, dir: isBuy ? 'buy' : 'sell', createdAt: times.length ? Math.min(...times) * 1000 : now,
+    sl: sls.length ? (isBuy ? Math.min(...sls) : Math.max(...sls)) : null,
+    tp1: tps[0] ?? null, finalTp: tps.at(-1) ?? null,
+    zone: { low: Math.min(...prices), high: Math.max(...prices), tf: '?' },
+    grade: '?', entryMode: 'limit', riskUsd: null, tp1Hit: atBe, filled: positions.length > 0, confirmed: true, adopted: true, layers: [],
+  };
 }

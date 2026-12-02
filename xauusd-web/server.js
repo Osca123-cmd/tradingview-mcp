@@ -142,7 +142,11 @@ async function handleBot(req, res, url) {
 
   if (p === '/api/bot/ping') send(res, 200, { ok: true });
   else if (p === '/api/bot/status') send(res, 200, { ...bot.status({ withToken: local }), bridgePort: BRIDGE_PORT, local });
-  else if (p === '/api/bot/settings' && req.method === 'POST') send(res, 200, { settings: bot.updateSettings(await readJson(req)) });
+  else if (p === '/api/bot/settings' && req.method === 'POST') {
+    const body = await readJson(req);
+    if (PUBLIC_MODE && body.feed && !SYMBOLS.some(x => x.id === body.feed)) send(res, 400, { error: 'Feed tidak ada di daftar' });
+    else send(res, 200, { settings: bot.updateSettings(body) });
+  }
   else if (p === '/api/bot/close-all' && req.method === 'POST') { bot.closeAll(); send(res, 200, { ok: true }); }
   else if (p === '/api/bot/analyze' && req.method === 'POST') { await bot.analyzeNow(); send(res, 200, { ok: true }); }
   else send(res, 404, { error: 'not found' });

@@ -19,7 +19,7 @@ import { getRatings } from './scanner.js';
 import { analyze, TFS } from './engine.js';
 import { shiftSeries, MAX_OFFSET } from './symbols.js';
 import {
-  DEFAULTS, sanitizeSettings, openBlocker, pickSignal, zoneUsed, openSetup, manageSetup, ours, parseComment,
+  DEFAULTS, sanitizeSettings, openBlocker, pickSignal, zoneUsed, openSetup, manageSetup, ours, parseComment, adoptSetup,
 } from './autotrader.js';
 
 const r2 = (v) => Math.round(v * 100) / 100;
@@ -127,6 +127,15 @@ export function createBot({ dir, env = process.env, analyzeFn = analyzeForBroker
       const { positions, orders } = ours(b, s);
       if (st.setup) st.setup = { ...st.setup, botClosed: [...new Set([...(st.setup.botClosed || []), ...positions.map(p => p.ticket)])] };
       queue([...positions.map(p => ({ action: 'CLOSE', ticket: p.ticket, why: 'Tutup semua (manual)' })), ...orders.map(o => ({ action: 'CANCEL', ticket: o.ticket, why: 'Tutup semua (manual)' }))]);
+    }
+    // bot tickets on the broker but no setup in memory (server restarted / state lost): take them back over
+    if (!st.setup) {
+      const mine = ours(b, s);
+      const adopted = adoptSetup(mine.positions, mine.orders, now());
+      if (adopted) {
+        st.setup = adopted;
+        log(`Posisi bot ditemukan tanpa data setup (server restart?) — diambil alih: ${mine.positions.length} posisi, ${mine.orders.length} order, ${adopted.dir.toUpperCase()}, SL ${adopted.sl ?? '-'}, TP1 ${adopted.tp1 ?? '-'}`, 'warn');
+      }
     }
     if (s.enabled || st.setup) refreshAnalysis();
 

@@ -142,3 +142,23 @@ test('state survives a restart', async () => {
   assert.equal(b.token, a.token);
   assert.ok(JSON.parse(readFileSync(join(dir, 'state.json'), 'utf8')).token);
 });
+
+test('after a restart with lost state, bot tickets are adopted and still managed', async () => {
+  const { bot, mt, poll } = await setup();
+  bot.updateSettings({ enabled: true });
+  await poll(); await poll();
+  mt.fill(3);
+  await poll();
+  // a fresh server with an empty disk (Render free tier restart): bot is OFF again
+  let now = T0 + 60e3;
+  const b2 = createBot({ dir: mkdtempSync(join(tmpdir(), 'bot-')), env: {}, analyzeFn: async () => fakeAnalysis, now: () => now, log: () => {} });
+  const poll2 = async () => { now += 2000; const r = mt.run(b2.sync(mt.body(now))); await b2.analyzeNow(); return r; };
+  b2.updateSettings({ enabled: true });
+  for (let i = 0; i < 3; i++) assert.ok((await poll2()).every(c => c[2] !== 'OPEN'), 'no second setup on top of the old layers');
+  assert.equal(b2.status().setup.adopted, true);
+  assert.equal(b2.status().setup.tp1, 2664);
+  mt.symbol.bid = 2664.4; mt.symbol.ask = 2664.6;
+  const after = await poll2();
+  assert.equal(after.filter(c => c[2] === 'CANCEL').length, 2);
+  assert.equal(after.filter(c => c[2] === 'MODIFY').length, 3);
+});
