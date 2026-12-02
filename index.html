@@ -32,12 +32,14 @@
   <main class="ai">
     <section class="card shots">
       <div class="card-head">
-        <div class="card-title">1 · Screenshot chart</div>
-        <div class="shot-actions">
-          <button id="captureBtn" class="btn-ghost hidden" title="Ambil screenshot H1 dan M1 langsung dari chart TradingView Desktop">📸 Ambil dari TradingView Desktop</button>
-        </div>
+        <div class="card-title">1 · Screenshot chart H1 + M1</div>
+        <label class="sym-field">Simbol <select id="symbol" aria-label="Simbol"></select></label>
       </div>
-      <p class="small muted hint">Klik kotak untuk pilih gambar, seret gambar ke sini, atau tempel (Ctrl+V). Minimal 1 gambar; 2 gambar (H1 + M1) hasilnya lebih lengkap.</p>
+      <div class="seg" role="radiogroup" aria-label="Sumber screenshot">
+        <label><input type="radio" name="src" value="auto" checked> <span>Otomatis dari TradingView</span></label>
+        <label><input type="radio" name="src" value="manual"> <span>Upload manual</span></label>
+      </div>
+      <p class="small muted hint" id="srcHint"></p>
       <div class="slots">
         <div class="slot" data-tf="H1" tabindex="0" role="button" aria-label="Screenshot H1">
           <div class="slot-tag">H1 <span>konteks / struktur</span></div>
@@ -79,7 +81,8 @@
           <button id="copyBtn" class="btn-ghost subtle hidden">Salin</button>
         </div>
       </div>
-      <div id="thinking" class="thinking hidden"><div class="spinner"></div><span>Claude sedang membaca chart…</span></div>
+      <div id="thinking" class="thinking hidden"><div class="spinner"></div><span id="thinkingText">Claude sedang membaca chart…</span></div>
+      <div id="resultShots" class="result-shots hidden"></div>
       <div id="output" class="md"></div>
       <div id="resultMeta" class="small muted"></div>
     </section>
@@ -92,7 +95,6 @@
     <section class="card tv">
       <div class="card-head">
         <div class="card-title">Chart TradingView (live)</div>
-        <select id="tvSymbol" aria-label="Simbol chart TradingView"></select>
       </div>
       <div class="tv-grid">
         <div><div class="small muted">H1</div><div id="tvH1" class="tv-box"></div></div>
@@ -119,6 +121,7 @@
     </form>
   </dialog>
 
+  <script src="https://unpkg.com/lightweight-charts@4.1.3/dist/lightweight-charts.standalone.production.js"></script>
   <script type="module" src="ai.js"></script>
 </body>
 </html>
