@@ -1,0 +1,51 @@
+.bot { display: flex; flex-direction: column; gap: 14px; }
+.nav-link { color: var(--muted); text-decoration: none; font-size: 13px; }
+.nav-link:hover { color: var(--gold); }
+.bot-hero { grid-template-columns: 1.2fr 1.2fr 1fr 1.6fr; margin-bottom: 0; }
+.acc-mode { font-size: 22px; font-weight: 700; letter-spacing: .5px; }
+.acc-mode.demo { color: var(--green); } .acc-mode.real { color: var(--red); }
+.big { font-size: 20px; font-weight: 600; }
+.price { font-size: 26px; }
+.switch-box { display: flex; flex-direction: column; gap: 8px; }
+.switch { display: inline-flex; align-items: center; gap: 10px; cursor: pointer; font-size: 18px; }
+.switch input { position: absolute; opacity: 0; }
+.switch .slider { width: 52px; height: 28px; border-radius: 999px; background: #2a323e; position: relative; transition: background .15s; }
+.switch .slider::after { content: ''; position: absolute; top: 3px; left: 3px; width: 22px; height: 22px; border-radius: 50%; background: #cbd2db; transition: transform .15s; }
+.switch input:checked + .slider { background: var(--green); }
+.switch input:checked + .slider::after { transform: translateX(24px); background: #fff; }
+.switch input:focus-visible + .slider { outline: 2px solid var(--gold); outline-offset: 2px; }
+.bot-status { font-size: 12px; color: #d4d8de; min-height: 32px; }
+.btn-danger { border: 1px solid rgba(239,68,68,.5); background: rgba(239,68,68,.1); color: #fecaca; border-radius: 9px; padding: 8px 12px; font-weight: 600; font-size: 12px; align-self: flex-start; }
+.btn-danger:hover { background: rgba(239,68,68,.2); }
+.grid2 { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 14px; }
+.layers { width: 100%; border-collapse: collapse; font-size: 12px; }
+.layers th { text-align: left; color: var(--muted); font-weight: 500; padding: 4px 6px; border-bottom: 1px solid var(--line); }
+.layers td { padding: 6px; border-bottom: 1px solid rgba(34,42,53,.6); font-family: 'JetBrains Mono', monospace; }
+.layers tr.pending td { color: #a7b0bd; }
+.settings { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px 12px; margin-bottom: 8px; }
+.settings .real { grid-column: 1 / -1; font-size: 13px; color: var(--text); }
+.settings-foot { grid-column: 1 / -1; display: flex; gap: 10px; align-items: center; }
+.steps { margin: 0; padding-left: 20px; display: flex; flex-direction: column; gap: 8px; color: #d4d8de; }
+.steps code { font-size: 12px; background: var(--panel-2); padding: 1px 5px; border-radius: 4px; }
+.kv2 { display: grid; grid-template-columns: 100px 1fr auto; gap: 8px; align-items: center; margin-top: 6px; }
+.kv2 span { color: var(--muted); font-size: 12px; }
+.kv2 code { overflow-wrap: anywhere; }
+.copy { border: 1px solid var(--line); background: var(--panel-2); color: var(--muted); border-radius: 6px; padding: 3px 8px; font-size: 11px; }
+.copy:hover { color: var(--gold); border-color: var(--gold); }
+.log { max-height: 340px; overflow-y: auto; display: flex; flex-direction: column; gap: 3px; }
+.log .warn { color: var(--amber); } .log .error { color: #fca5a5; }
+.log time { color: var(--muted); margin-right: 8px; }
+.plan-head { font-size: 18px; font-weight: 700; margin-bottom: 4px; }
+.plan-head.buy { color: var(--green); } .plan-head.sell { color: var(--red); }
+.reason { padding: 8px 10px; border-radius: 8px; background: var(--panel-2); border: 1px solid var(--line); margin: 8px 0; font-size: 13px; }
+.reason.go { border-color: rgba(34,197,94,.5); background: rgba(34,197,94,.08); }
+.hist-row { display: flex; justify-content: space-between; gap: 8px; padding: 5px 0; border-bottom: 1px solid rgba(34,42,53,.6); }
+.gate .row { display: flex; gap: 8px; }
+.gate input { flex: 1; background: var(--panel-2); color: var(--text); border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; }
+.disclaimer { margin-top: 14px; }
+@media (max-width: 1000px) {
+  .bot-hero, .grid2 { grid-template-columns: 1fr 1fr; }
+  .grid2 { grid-template-columns: 1fr; }
+  .settings { grid-template-columns: 1fr 1fr; }
+}
+@media (max-width: 560px) { .bot-hero { grid-template-columns: 1fr; } main { padding: 14px; } }

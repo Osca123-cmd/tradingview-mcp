@@ -22,6 +22,40 @@ Tidak butuh `npm install` (Node 22+). Tidak butuh login/API key.
 ### Versi online
 Dengan `XAU_PUBLIC=1` (otomatis aktif di Replit), server listen di `0.0.0.0:$PORT`, fitur TradingView Desktop dimatikan, hanya feed di dropdown yang diterima, dan hasil analisa per feed di-cache 20 detik. Folder `xauusd-web/` cukup dijalankan sendiri dengan `npm start`.
 
+## Auto Trading (MetaTrader 5)
+Halaman **`/bot.html`** menjalankan trading XAUUSD otomatis di akun MT5 kamu lewat EA penghubung `mt5/XAU_AI_Bridge.mq5`.
+
+```
+node xauusd-web/server.js      # dashboard http://127.0.0.1:8790/bot.html, bridge EA di http://127.0.0.1/api/bridge/sync
+```
+Jalankan web di **PC/VPS Windows yang sama dengan MT5** dan biarkan menyala. WebRequest MT5 hanya bisa ke port 80/443, jadi server membuka port **80** khusus untuk EA (`BRIDGE_PORT` untuk mengganti, `0` untuk mematikan). Kalau port 80 dipakai program lain (IIS/Skype), log server memberi tahu.
+
+**Cara kerja**
+- Tiap menit engine analyzer (yang sama dengan halaman Analisa kuantitatif) dijalankan pada feed TradingView, lalu semua level digeser ke harga broker kamu (selisih feed vs bid/ask MT5 dihitung otomatis).
+- Setup hanya dieksekusi kalau lolos filter yang sama dengan backtest: rencana utama, grade A/B, layak, zona ≤ 1.5 ATR H4, ada TP1. Market choppy = tidak trade. Range = tunggu sweep + konfirmasi. Tiap zona hanya ditradingkan sekali.
+- **Layer:** maks 5 order × 0.02 lot disebar di dalam zona (scale-in), SL sama untuk semua. Separuh layer dangkal ke TP1, sisanya ke target lanjutan. **RR diatur AI** dari kondisi market (TP1 min 1:1.5–1:2 sesuai playbook, layer dengan RR < 1 tidak dipasang).
+- Setelah TP1 tersentuh: layer yang belum terisi dibatalkan, sisa posisi SL ke break-even. Pending kedaluwarsa 12 jam, posisi ditutup setelah 48 jam.
+- Satu setup aktif sekaligus. Posisi manual (magic lain) tidak disentuh.
+
+**Pengaman**
+- **Kunci demo** di dua tempat: server menolak akun non-demo kecuali dijalankan dengan `BOT_ALLOW_REAL=1` *dan* centang "Izinkan akun REAL"; EA juga menolak kecuali input `AllowRealAccount=true`.
+- EA sendiri menolak lot > 0.02, layer ke-6, dan akun netting (layer butuh akun hedging).
+- Risiko total kalau semua layer kena SL dibatasi (default 5% saldo) — layer paling dangkal dibuang dulu, lot tidak pernah dinaikkan.
+- Stop harian (default rugi 5%), batas spread (0.6), tidak buka setup baru di akhir pekan / tanpa tick baru / analisa basi.
+- Tombol **Tutup semua posisi bot** mematikan bot dan menutup/membatalkan semua milik bot.
+- Bot mulai dalam keadaan **OFF**. Tanpa EA terhubung tidak ada trading.
+
+**Pasang EA**
+1. Salin `xauusd-web/mt5/XAU_AI_Bridge.mq5` ke `MQL5/Experts` (File → Open Data Folder), compile di MetaEditor (F7).
+2. Tools → Options → Expert Advisors: centang *Allow algorithmic trading* dan *Allow WebRequest for listed URL*, tambahkan `http://127.0.0.1`.
+3. Seret EA ke chart XAUUSD (XAUUSDm / GOLD juga bisa), isi `BotToken` dari dashboard. Tombol Algo Trading harus hijau.
+
+**Online (Render/VPS publik):** set `BOT_TOKEN` (wajib) — dashboard minta token, EA pakai `ServerURL=https://domain-kamu/api/bridge/sync`. State bot disimpan di `xauusd-web/.bot/state.json` (`BOT_DIR` untuk mengganti).
+
+Tes: `cd xauusd-web && npm test` (logika keputusan + simulasi EA). File: `lib/autotrader.js` (keputusan, tanpa I/O), `lib/bot.js` (runtime + protokol EA), `public/bot.*` (dashboard), `mt5/XAU_AI_Bridge.mq5` (EA).
+
+> Strategi ini belum terbukti menguntungkan (backtest di bawah tipis dan beda per feed). Jalankan di akun demo beberapa minggu dulu.
+
 ## Sumber data
 - **Candle D1 / H4 / M30 / M5** — langsung dari feed chart TradingView (`data.tradingview.com`), simbol default `OANDA:XAUUSD` (bisa ganti feed broker di dropdown).
 - **Rating teknikal** M5 / M30 / H4 / D1 — TradingView scanner.
@@ -67,7 +101,7 @@ Hasil saat dibuat (30 Nov 2026), setting default:
 Yang konsisten di dua feed dan di in-sample maupun out-of-sample: trend kuat positif, choppy rugi (karena itu tidak di-trade). Trend biasa mendekati impas, range dan breakout sampelnya masih kecil. Hasil masa lalu bukan jaminan.
 
 ## File
-- `server.js` — server HTTP + API (`/api/analyze`, `/api/desktop/*`), bind ke 127.0.0.1.
+- `server.js` — server HTTP + API (`/api/analyze`, `/api/desktop/*`, `/api/bot/*`, `/api/bridge/sync`), bind ke 127.0.0.1.
 - `lib/tvfeed.js` — klien websocket feed TradingView.
 - `lib/scanner.js` — rating teknikal TradingView.
 - `lib/indicators.js`, `lib/smc.js`, `lib/engine.js` — indikator, primitive SMC, mesin analisa.

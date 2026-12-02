@@ -19,6 +19,8 @@ import { runBacktest } from './lib/backtest.js';
 import { SYMBOLS, shiftSeries, MAX_OFFSET } from './lib/symbols.js';
 import Anthropic from '@anthropic-ai/sdk';
 import { streamAnalysis, describeError, validate, MODEL } from './lib/vision.js';
+import { createBot } from './lib/bot.js';
+import { timingSafeEqual } from 'node:crypto';
 
 const PUBLIC_MODE = process.env.XAU_PUBLIC === '1' || !!process.env.REPL_ID;
 const HOST = process.env.HOST || (PUBLIC_MODE ? '0.0.0.0' : '127.0.0.1');
@@ -29,6 +31,13 @@ const ANALYZE_TTL = PUBLIC_MODE ? 20000 : 0; // ms an analysis is reused per sym
 const desktop = PUBLIC_MODE ? null : await import('./lib/desktop.js');
 const PUBLIC = join(dirname(fileURLToPath(import.meta.url)), 'public');
 const SYMBOL_RE = /^[A-Z0-9_]{1,20}:[A-Z0-9_.!]{1,20}$/;
+
+// ---- auto trading (MT5 EA bridge). Online mode needs BOT_TOKEN, since the page and the EA reach it over the internet.
+const LOOPBACK = ['127.0.0.1', '::1', 'localhost'].includes(HOST);
+const bot = PUBLIC_MODE && !process.env.BOT_TOKEN ? null
+  : createBot({ dir: process.env.BOT_DIR || join(dirname(fileURLToPath(import.meta.url)), '.bot') });
+// MT5's WebRequest only reaches ports 80 / 443, so the EA gets its own listener on 80 (BRIDGE_PORT=0 turns it off)
+const BRIDGE_PORT = Number(process.env.BRIDGE_PORT ?? (PUBLIC_MODE ? 0 : 80));
 
 
 const lastAnalysis = new Map();
@@ -106,6 +115,40 @@ async function aiAnalyze(req, res) {
   res.end();
 }
 
+function tokenOk(req) {
+  const got = Buffer.from(String(req.headers['x-bot-token'] || ''));
+  const want = Buffer.from(bot.token);
+  return got.length === want.length && timingSafeEqual(got, want);
+}
+
+/** /api/bridge/* (the EA) and /api/bot/* (the dashboard). Returns false when the path isn't ours. */
+async function handleBot(req, res, url) {
+  const p = url.pathname;
+  if (!p.startsWith('/api/bridge/') && !p.startsWith('/api/bot/')) return false;
+  if (!bot) { send(res, 503, { error: 'Auto trading mati di versi online — set BOT_TOKEN di server' }); return true; }
+
+  if (p === '/api/bridge/sync' && req.method === 'POST') {
+    if (!tokenOk(req)) { send(res, 401, 'ERR|token salah\n', 'text/plain; charset=utf-8'); return true; }
+    const body = await readJson(req, 5e5);
+    send(res, 200, bot.sync(body), 'text/plain; charset=utf-8');
+    return true;
+  }
+  if (p.startsWith('/api/bridge/')) { send(res, 404, { error: 'not found' }); return true; }
+
+  // dashboard: a token when reachable from outside; locally, only our own host name (blocks DNS rebinding)
+  const local = LOOPBACK && !PUBLIC_MODE;
+  if (!local && !tokenOk(req)) { send(res, 401, { error: 'Token bot salah / belum diisi' }); return true; }
+  if (local && !/^(127\.0\.0\.1|localhost|\[::1\])(:\d+)?$/.test(String(req.headers.host))) { send(res, 403, { error: 'forbidden' }); return true; }
+
+  if (p === '/api/bot/ping') send(res, 200, { ok: true });
+  else if (p === '/api/bot/status') send(res, 200, { ...bot.status({ withToken: local }), bridgePort: BRIDGE_PORT, local });
+  else if (p === '/api/bot/settings' && req.method === 'POST') send(res, 200, { settings: bot.updateSettings(await readJson(req)) });
+  else if (p === '/api/bot/close-all' && req.method === 'POST') { bot.closeAll(); send(res, 200, { ok: true }); }
+  else if (p === '/api/bot/analyze' && req.method === 'POST') { await bot.analyzeNow(); send(res, 200, { ok: true }); }
+  else send(res, 404, { error: 'not found' });
+  return true;
+}
+
 const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.svg': 'image/svg+xml', '.png': 'image/png', '.ico': 'image/x-icon' };
 
 const server = http.createServer(async (req, res) => {
@@ -118,6 +161,8 @@ const server = http.createServer(async (req, res) => {
         return send(res, 403, { error: 'forbidden' });
       }
     }
+
+    if (await handleBot(req, res, url)) return;
 
     if (url.pathname === '/api/symbols') return send(res, 200, SYMBOLS);
 
@@ -199,4 +244,23 @@ const server = http.createServer(async (req, res) => {
 
 server.listen(PORT, HOST, () => {
   console.log(`XAUUSD Analyzer jalan di http://${HOST}:${PORT}${PUBLIC_MODE ? ' (mode online)' : ''}`);
+  if (bot) console.log(`Auto trading: http://${HOST === '0.0.0.0' ? '127.0.0.1' : HOST}:${PORT}/bot.html`);
 });
+
+if (bot && BRIDGE_PORT && BRIDGE_PORT !== PORT) {
+  const bridge = http.createServer(async (req, res) => {
+    const url = new URL(req.url, `http://${req.headers.host}`);
+    try {
+      if (url.pathname.startsWith('/api/bridge/') && await handleBot(req, res, url)) return;
+      send(res, 404, 'not found', 'text/plain');
+    } catch (e) {
+      console.error('[bridge]', e);
+      send(res, 500, `ERR|${String(e.message || e).replace(/\n/g, ' ')}\n`, 'text/plain; charset=utf-8');
+    }
+  });
+  bridge.on('error', (e) => {
+    console.error(`[bridge] Tidak bisa membuka port ${BRIDGE_PORT} untuk EA MT5 (${e.code}). ` +
+      (e.code === 'EADDRINUSE' ? 'Port dipakai program lain (IIS / Skype / web server) — matikan dulu, atau set BRIDGE_PORT ke port lain.' : 'Jalankan sebagai Administrator, atau set BRIDGE_PORT.'));
+  });
+  bridge.listen(BRIDGE_PORT, HOST, () => console.log(`Bridge EA MT5: http://${HOST === '0.0.0.0' ? '127.0.0.1' : HOST}${BRIDGE_PORT === 80 ? '' : ':' + BRIDGE_PORT}/api/bridge/sync`));
+}

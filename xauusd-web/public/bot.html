@@ -1,0 +1,137 @@
+<!doctype html>
+<html lang="id">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>XAUUSD AI Auto Trading</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="style.css">
+  <link rel="stylesheet" href="bot.css">
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='7' fill='%23e9b949'/><text x='16' y='22' font-size='14' font-family='Arial' font-weight='700' text-anchor='middle' fill='%230b0d10'>Au</text></svg>">
+</head>
+<body>
+  <header class="top">
+    <div class="brand">
+      <div class="logo">Au</div>
+      <div>
+        <div class="brand-title">XAUUSD AI Auto Trading</div>
+        <div class="brand-sub">MetaTrader 5 · maks 5 layer × 0.02 lot · RR diatur AI per kondisi market</div>
+      </div>
+    </div>
+    <div class="controls">
+      <a class="nav-link" href="index.html">AI Analyst</a>
+      <a class="nav-link" href="market.html">Analisa kuantitatif</a>
+      <div id="eaPill" class="pill pill-off"><span class="dot"></span><span id="eaText">EA belum terhubung</span></div>
+    </div>
+  </header>
+
+  <main class="bot">
+    <div id="tokenGate" class="card gate hidden">
+      <div class="card-title">Token bot</div>
+      <p class="small muted">Server ini bisa diakses dari luar, jadi dashboard butuh token (nilai <code>BOT_TOKEN</code> di server).</p>
+      <form id="tokenForm" class="row"><input id="tokenInput" type="password" autocomplete="off" placeholder="BOT_TOKEN"><button class="btn-gold">Masuk</button></form>
+    </div>
+
+    <div id="err" class="error hidden"></div>
+
+    <!-- account + switch -->
+    <section class="hero bot-hero">
+      <div>
+        <div class="label">Akun MT5</div>
+        <div id="accMode" class="acc-mode">—</div>
+        <div id="accLine" class="small muted">Pasang EA dulu (lihat bawah)</div>
+      </div>
+      <div>
+        <div class="label">Balance · Equity</div>
+        <div class="mono big" id="accBal">—</div>
+        <div class="small muted mono" id="accToday">—</div>
+      </div>
+      <div>
+        <div class="label">XAUUSD broker</div>
+        <div class="mono price" id="px">—</div>
+        <div class="small muted mono" id="spread">—</div>
+      </div>
+      <div class="switch-box">
+        <div class="label">Bot</div>
+        <label class="switch"><input id="enabled" type="checkbox"><span class="slider"></span><b id="enabledText">OFF</b></label>
+        <div id="botStatus" class="bot-status">—</div>
+        <button id="killBtn" class="btn-danger">■ Tutup semua posisi bot</button>
+      </div>
+    </section>
+
+    <section class="grid2">
+      <div class="card">
+        <div class="card-head"><div class="card-title">Keputusan AI sekarang</div><button id="refreshBtn" class="btn-ghost subtle">↻ Analisa ulang</button></div>
+        <div id="ai" class="muted small">Belum ada analisa — nyalakan bot atau klik Analisa ulang (butuh EA terhubung untuk harga broker).</div>
+      </div>
+      <div class="card">
+        <div class="card-title">Layer bot (posisi + order)</div>
+        <div class="table-wrap"><table class="layers">
+          <thead><tr><th>Layer</th><th>Tipe</th><th>Lot</th><th>Harga</th><th>SL</th><th>TP</th><th>P/L</th></tr></thead>
+          <tbody id="layers"><tr><td colspan="7" class="muted">Belum ada</td></tr></tbody>
+        </table></div>
+        <div id="setupInfo" class="small muted"></div>
+      </div>
+    </section>
+
+    <section class="grid2">
+      <div class="card">
+        <div class="card-title">Pengaturan</div>
+        <form id="settings" class="settings">
+          <label class="field">Feed analisa
+            <select name="feed" id="feed"></select></label>
+          <label class="field">Maks layer (1–5)
+            <input name="maxLayers" type="number" min="1" max="5" step="1"></label>
+          <label class="field">Lot per layer (maks 0.02)
+            <input name="lot" type="number" min="0.01" max="0.02" step="0.01"></label>
+          <label class="field">Risiko maks per setup (% saldo)
+            <input name="maxRiskPct" type="number" min="0.5" max="20" step="0.5"></label>
+          <label class="field">Stop harian (% rugi)
+            <input name="dailyLossPct" type="number" min="1" max="50" step="0.5"></label>
+          <label class="field">Spread maks ($)
+            <input name="maxSpread" type="number" min="0.1" max="5" step="0.1"></label>
+          <label class="field">Pending kedaluwarsa (jam)
+            <input name="orderTtlH" type="number" min="1" max="72" step="1"></label>
+          <label class="field">Tahan posisi maks (jam)
+            <input name="maxHoldH" type="number" min="1" max="168" step="1"></label>
+          <label class="field">Magic number
+            <input name="magic" type="number" min="1" step="1"></label>
+          <label class="toggle real"><input name="allowReal" type="checkbox"> Izinkan akun REAL <span id="realNote" class="small muted"></span></label>
+          <div class="settings-foot"><button class="btn-gold" type="submit">Simpan</button><span id="saved" class="small muted"></span></div>
+        </form>
+        <p class="small muted">Risiko total dihitung kalau semua layer kena SL. Kalau melebihi batas, layer paling dangkal tidak dipasang (lot tidak pernah dinaikkan).</p>
+      </div>
+
+      <div class="card">
+        <div class="card-title">Pasang EA di MetaTrader 5</div>
+        <ol class="steps">
+          <li>Salin <code>xauusd-web/mt5/XAU_AI_Bridge.mq5</code> ke <b>File → Open Data Folder → MQL5/Experts</b>, lalu compile (F7) di MetaEditor.</li>
+          <li><b>Tools → Options → Expert Advisors</b>: centang <i>Allow algorithmic trading</i> dan <i>Allow WebRequest for listed URL</i>, tambahkan <code id="urlBase">http://127.0.0.1</code>.</li>
+          <li>Buka chart <b>XAUUSD</b> (nama simbol broker boleh beda, mis. XAUUSDm / GOLD), seret EA ke chart, isi input:
+            <div class="kv2"><span>ServerURL</span><code id="bridgeUrl">—</code><button class="copy" data-copy="bridgeUrl">salin</button></div>
+            <div class="kv2"><span>BotToken</span><code id="token">—</code><button class="copy" data-copy="token">salin</button></div>
+            <div class="kv2"><span>MagicNumber</span><code id="magicShow">—</code><span></span></div>
+          </li>
+          <li>Pakai <b>akun demo hedging</b>. Kunci demo aktif di server <i>dan</i> di EA (input <code>AllowRealAccount=false</code>).</li>
+          <li>Tombol <b>Algo Trading</b> di MT5 harus hijau. Status koneksi muncul di pojok kiri atas chart dan di header halaman ini.</li>
+        </ol>
+      </div>
+    </section>
+
+    <section class="grid2">
+      <div class="card">
+        <div class="card-title">Log</div>
+        <div id="log" class="log mono small"></div>
+      </div>
+      <div class="card">
+        <div class="card-title">Riwayat setup</div>
+        <div id="history" class="small muted">Belum ada</div>
+        <p class="disclaimer small muted">Bot otomatis berbasis aturan analyzer (SMC + kondisi market). Hasil backtest masa lalu tipis dan tidak menjamin hasil ke depan. Jalankan di akun demo dulu minimal beberapa minggu sebelum mempertimbangkan uang sungguhan.</p>
+      </div>
+    </section>
+  </main>
+  <script type="module" src="bot.js"></script>
+</body>
+</html>
