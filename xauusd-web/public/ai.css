@@ -7,6 +7,25 @@ main.ai { max-width: 1180px; display: flex; flex-direction: column; gap: 14px; }
 .ai .card-head { margin-bottom: 8px; }
 .hint { margin: 0 0 12px; }
 
+/* source toggle + symbol */
+.sym-field { font-size: 12px; color: var(--muted); display: flex; align-items: center; gap: 8px; }
+.sym-field select { background: var(--panel-2); color: var(--text); border: 1px solid var(--line); border-radius: 8px; padding: 6px 9px; font: 500 12px 'JetBrains Mono', monospace; }
+.seg { display: inline-flex; background: var(--panel-2); border: 1px solid var(--line); border-radius: 10px; padding: 3px; gap: 2px; margin-bottom: 8px; flex-wrap: wrap; }
+.seg label { cursor: pointer; }
+.seg input { position: absolute; opacity: 0; pointer-events: none; }
+.seg span { display: inline-block; padding: 7px 14px; border-radius: 8px; font-size: 13px; font-weight: 600; color: var(--muted); }
+.seg input:checked + span { background: #232b37; color: var(--text); }
+.seg input:focus-visible + span { outline: 2px solid var(--gold); }
+.slots.auto .slot { cursor: default; border-style: solid; }
+.slots.auto .slot-clear { display: none; }
+
+/* screenshots shown with the result */
+.result-shots { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin: 4px 0 14px; }
+.result-shots figure { margin: 0; border: 1px solid var(--line); border-radius: 10px; overflow: hidden; background: #000; }
+.result-shots img { width: 100%; display: block; cursor: zoom-in; }
+.result-shots figcaption { font-size: 12px; color: var(--muted); padding: 6px 9px; background: var(--panel-2); }
+.result-shots figcaption b { color: var(--gold-2); font-family: 'JetBrains Mono', monospace; }
+
 /* screenshot slots */
 .slots { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
 .slot { position: relative; min-height: 230px; border: 1.5px dashed #2f3a48; border-radius: 12px; background: var(--panel-2);
@@ -78,7 +97,7 @@ main.ai { max-width: 1180px; display: flex; flex-direction: column; gap: 14px; }
 .settings-btns .btn-gold { padding: 9px 18px; }
 
 @media (max-width: 760px) {
-  .slots, .mode-btns, .tv-grid { grid-template-columns: 1fr; }
+  .slots, .mode-btns, .tv-grid, .result-shots { grid-template-columns: 1fr; }
   .slot { min-height: 180px; }
   .tv-box { height: 340px; }
   .brand-sub { display: none; }

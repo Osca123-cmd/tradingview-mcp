@@ -121,6 +121,17 @@ const server = http.createServer(async (req, res) => {
 
     if (url.pathname === '/api/symbols') return send(res, 200, SYMBOLS);
 
+    // raw bars for the in-page chart snapshots (fallback when TradingView Desktop isn't available)
+    if (url.pathname === '/api/candles') {
+      const symbol = (url.searchParams.get('symbol') || 'OANDA:XAUUSD').toUpperCase();
+      const tf = url.searchParams.get('tf');
+      if (!allowed(symbol) || !['1', '60'].includes(tf)) return send(res, 400, { error: 'symbol / timeframe tidak valid' });
+      const offset = Math.round(Number(url.searchParams.get('offset') || 0) * 100) / 100;
+      if (!Number.isFinite(offset) || Math.abs(offset) > MAX_OFFSET) return send(res, 400, { error: 'offset tidak valid' });
+      const feed = await fetchCandles(symbol, [{ key: 'c', tf, count: tf === '1' ? 200 : 160 }]);
+      return send(res, 200, { symbol, tf, bars: shiftSeries(feed.series, offset).c || [] });
+    }
+
     if (url.pathname === '/api/ai/config') return send(res, 200, { model: MODEL, serverKey: serverHasKey(), desktop: !!desktop });
     if (url.pathname === '/api/ai/analyze' && req.method === 'POST') return aiAnalyze(req, res);
 

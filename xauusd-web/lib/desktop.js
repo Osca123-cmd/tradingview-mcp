@@ -3,10 +3,11 @@
  * Used to read the user's chart symbol and to draw the analysis map on it.
  */
 /* global AbortSignal */
-import { readFileSync, writeFileSync, unlinkSync } from 'node:fs';
+import { readFileSync, writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import * as core from '../../src/core/index.js';
-import { CDP_HOST, CDP_PORT, disconnect, evaluateAsync, getChartApi, requireFinite } from '../../src/connection.js';
+import { CDP_HOST, CDP_PORT, disconnect, evaluate, evaluateAsync, getChartApi, getClient, requireFinite } from '../../src/connection.js';
+import { waitForChartRender } from '../../src/wait.js';
 
 /**
  * If we connected while TradingView was still starting, the core may have latched onto a
@@ -160,9 +161,23 @@ export async function drawAnalysis(a, { which = 'primary' } = {}) {
   return { drawn: drawn.length, names: drawn, skipped, limitHit, lastError, symbol: a.symbol };
 }
 
+/** PNG (base64) of the chart area: candles, price scale, time scale and the symbol legend; no side panels. */
+async function captureChartArea() {
+  await waitForChartRender().catch(() => {});
+  const bounds = await evaluate(`(function () {
+    var el = document.querySelector('.layout__area--center') || document.querySelector('.chart-container');
+    if (!el) return null;
+    var r = el.getBoundingClientRect();
+    return r.width > 200 && r.height > 150 ? { x: r.x, y: r.y, width: r.width, height: r.height } : null;
+  })()`);
+  const client = await getClient();
+  const { data } = await client.Page.captureScreenshot({ format: 'png', ...(bounds ? { clip: { ...bounds, scale: 1 } } : {}) });
+  return data;
+}
+
 /**
  * Screenshot the desktop chart on H1 and M1 for the AI analyst, then put the chart back on
- * the timeframe it was on. Returns [{ tf, mediaType, data(base64) }].
+ * the timeframe it was on. Returns [{ tf, mediaType, data(base64), symbol }].
  */
 export async function captureTimeframes(list = [{ tf: 'H1', res: '60' }, { tf: 'M1', res: '1' }]) {
   if (!(await cdpReachable())) throw new Error('TradingView Desktop tidak terhubung (jalankan dengan --remote-debugging-port=9222)');
@@ -172,10 +187,8 @@ export async function captureTimeframes(list = [{ tf: 'H1', res: '60' }, { tf: '
   try {
     for (const { tf, res } of list) {
       await core.chart.setTimeframe({ timeframe: res });
-      await new Promise(r => setTimeout(r, 1200)); // let candles and drawings repaint
-      const shot = await core.capture.captureScreenshot({ region: 'full', filename: `ai_${tf}_${Date.now()}`, waitForRender: true });
-      out.push({ tf, mediaType: 'image/png', data: readFileSync(shot.file_path).toString('base64'), symbol: st.symbol });
-      try { unlinkSync(shot.file_path); } catch { /* keep if locked */ }
+      await new Promise(r => setTimeout(r, 1200)); // let candles, indicators and drawings repaint
+      out.push({ tf, mediaType: 'image/png', data: await captureChartArea(), symbol: st.symbol });
     }
   } finally {
     try { await core.chart.setTimeframe({ timeframe: original }); } catch { /* best effort */ }

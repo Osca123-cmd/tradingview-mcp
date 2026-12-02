@@ -15,7 +15,9 @@ const MAX_EDGE = 2000;   // px; keeps price-axis text readable without huge uplo
 const MAX_B64 = 6e6;     // stay under the API's ~5 MB per image
 const TV_SYMBOLS = ['OANDA:XAUUSD', 'TVC:GOLD', 'PEPPERSTONE:XAUUSD', 'ICMARKETS:XAUUSD', 'FOREXCOM:XAUUSD', 'FX:XAUUSD', 'VANTAGE:XAUUSD', 'EIGHTCAP:XAUUSD', 'TICKMILL:XAUUSD'];
 
-const state = { images: { H1: null, M1: null }, server: null, busy: false, abort: null, text: '', mode: null };
+const state = { images: { H1: null, M1: null }, server: null, busy: false, abort: null, text: '', mode: null, desktop: null, widgets: false };
+const source = () => document.querySelector('input[name=src]:checked')?.value || 'auto';
+const symbol = () => $('symbol').value;
 
 /* ---------------- boot ---------------- */
 async function boot() {
@@ -31,27 +33,50 @@ async function boot() {
   $('copyBtn').addEventListener('click', copyResult);
   setupSettings();
   renderHistory();
+  setupSymbol();
   setupTradingView();
+  document.querySelectorAll('input[name=src]').forEach(r => r.addEventListener('change', () => { store.set('source', source()); updateSourceHint(); }));
+  const saved = store.get('source', 'auto') === 'manual' ? 'manual' : 'auto';
+  document.querySelector(`input[name=src][value="${saved}"]`).checked = true;
+  updateSourceHint();
 
   if (state.server?.desktop) {
-    $('captureBtn').addEventListener('click', captureFromDesktop);
     pollDesktop();
     setInterval(pollDesktop, 15000);
   }
+}
+
+function setupSymbol() {
+  const sel = $('symbol');
+  sel.innerHTML = TV_SYMBOLS.map(s => `<option>${esc(s)}</option>`).join('');
+  sel.value = store.get('tvSymbol', 'OANDA:XAUUSD');
+  if (!sel.value) sel.value = 'OANDA:XAUUSD';
+  sel.addEventListener('change', () => { store.set('tvSymbol', sel.value); updateSourceHint(); loadWidgets(); });
+}
+
+function updateSourceHint() {
+  const auto = source() === 'auto';
+  document.querySelector('.slots').classList.toggle('auto', auto);
+  let t;
+  if (!auto) t = 'Klik kotak untuk pilih gambar, seret gambar ke sini, atau tempel (Ctrl+V). Minimal 1 gambar.';
+  else if (state.desktop?.connected) t = `Klik ENTRY LIMIT / ENTRY STOP: web memotret chart TradingView Desktop kamu (${state.desktop.symbol}) di H1 lalu M1, mengembalikan timeframe-nya, lalu menganalisa.`;
+  else t = `Klik ENTRY LIMIT / ENTRY STOP: web menggambar chart H1 dan M1 ${symbol()} dari data ${state.server ? 'feed TradingView' : 'XAUT Gate.io yang disinkron ke harga broker'} lalu menganalisanya. Buka TradingView Desktop + web ini di laptop untuk memotret chart TradingView kamu sendiri.`;
+  $('srcHint').textContent = t;
 }
 
 /* ---------------- screenshot slots ---------------- */
 function setupSlot(slot) {
   const tf = slot.dataset.tf;
   const input = slot.querySelector('input[type=file]');
-  slot.addEventListener('click', (e) => { if (!e.target.closest('.slot-clear')) input.click(); });
-  slot.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); input.click(); } });
+  slot.addEventListener('click', (e) => { if (source() === 'manual' && !e.target.closest('.slot-clear')) input.click(); });
+  slot.addEventListener('keydown', (e) => { if (source() === 'manual' && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); input.click(); } });
   input.addEventListener('change', () => { if (input.files[0]) ingest(input.files[0], tf); input.value = ''; });
   slot.querySelector('.slot-clear').addEventListener('click', (e) => { e.stopPropagation(); state.images[tf] = null; renderSlot(tf); });
   slot.addEventListener('dragover', (e) => { e.preventDefault(); slot.classList.add('drag'); });
   slot.addEventListener('dragleave', () => slot.classList.remove('drag'));
   slot.addEventListener('drop', (e) => {
     e.preventDefault(); slot.classList.remove('drag');
+    useManual();
     const f = [...(e.dataTransfer?.files || [])].find(x => x.type.startsWith('image/'));
     if (f) ingest(f, tf);
   });
@@ -61,6 +86,7 @@ function onPaste(e) {
   const item = [...(e.clipboardData?.items || [])].find(i => i.type.startsWith('image/'));
   if (!item) return;
   e.preventDefault();
+  useManual();
   const focused = document.activeElement?.closest?.('.slot')?.dataset.tf;
   const tf = focused || TFS.find(t => !state.images[t]) || 'M1';
   ingest(item.getAsFile(), tf);
@@ -100,43 +126,89 @@ function renderSlot(tf) {
 
 function msg(text) { $('formMsg').textContent = text; }
 
-/* ---------------- TradingView Desktop capture ---------------- */
+/** Dropping or pasting an image means the trader wants their own screenshot. */
+function useManual() {
+  if (source() === 'manual') return;
+  document.querySelector('input[name=src][value="manual"]').checked = true;
+  store.set('source', 'manual');
+  updateSourceHint();
+}
+
+/* ---------------- automatic screenshots ---------------- */
 async function pollDesktop() {
   try {
     const st = await fetch('api/desktop/status').then(r => r.json());
+    state.desktop = st;
     const pill = $('desktop');
     pill.classList.remove('hidden');
     pill.className = 'pill ' + (st.connected ? 'pill-on' : 'pill-off');
     $('desktopText').textContent = st.connected ? `Desktop: ${st.symbol} · ${st.resolution}` : 'Desktop: tidak terhubung';
-    $('captureBtn').classList.toggle('hidden', !st.connected);
+    updateSourceHint();
   } catch { /* server restarting */ }
 }
 
-async function captureFromDesktop() {
-  const btn = $('captureBtn');
-  btn.disabled = true; btn.textContent = '📸 Mengambil H1 & M1…';
-  msg('');
-  try {
+const fileFromBase64 = async (img) => new File([await (await fetch(`data:${img.mediaType};base64,${img.data}`)).blob()], `${img.tf}.png`, { type: img.mediaType });
+
+/** H1 + M1 screenshots: TradingView Desktop when it's connected, otherwise charts drawn from feed data. */
+async function autoCapture(say) {
+  if (state.server?.desktop) await pollDesktop();
+  if (state.desktop?.connected) {
+    say('Memotret chart TradingView Desktop di H1 dan M1…');
     const r = await fetch('api/desktop/capture', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' });
     const j = await r.json();
-    if (!r.ok) throw new Error(j.error || 'gagal');
-    for (const img of j.images) {
-      const blob = await (await fetch(`data:${img.mediaType};base64,${img.data}`)).blob();
-      await ingest(new File([blob], `${img.tf}.png`, { type: img.mediaType }), img.tf);
-    }
-    msg('');
-  } catch (e) {
-    msg('Gagal ambil screenshot dari TradingView Desktop: ' + e.message);
-  } finally {
-    btn.disabled = false; btn.textContent = '📸 Ambil dari TradingView Desktop';
+    if (!r.ok) throw new Error('TradingView Desktop: ' + (j.error || 'gagal memotret'));
+    for (const img of j.images) await ingest(await fileFromBase64(img), img.tf);
+    return `TradingView Desktop · ${j.images[0]?.symbol || ''}`;
   }
+  say(`Mengambil data H1 dan M1 ${symbol()} dan menggambar chart…`);
+  const { snapshotChart } = await import('./chartshot.js');
+  const src = state.server ? 'Data: feed chart TradingView' : 'Data: XAUT/USDT Gate.io, disinkron ke harga ' + symbol();
+  for (const [tf, res] of [['H1', '60'], ['M1', '1']]) {
+    const bars = await loadBars(res);
+    const shot = await snapshotChart({ bars, symbol: symbol(), tf, source: src });
+    await ingest(await fileFromBase64({ tf, ...shot }), tf); // same size cap as uploads
+  }
+  return `chart dibuat dari ${state.server ? 'feed TradingView' : 'data XAUT (Gate.io) disinkron'} · ${symbol()}`;
+}
+
+/**
+ * Candles for the in-page chart. Server: TradingView feed (+ the MetaTrader offset saved on the
+ * quantitative page). Static: Gate XAUT synced to the broker price from the TradingView scanner.
+ */
+async function loadBars(res) {
+  let offset = 0;
+  try { offset = Number(JSON.parse(localStorage.getItem('xau.offset.' + symbol()) || '0')) || 0; } catch { /* none */ }
+  if (state.server) {
+    const r = await fetch(`api/candles?symbol=${encodeURIComponent(symbol())}&tf=${res}&offset=${offset}`);
+    const j = await r.json();
+    if (!r.ok) throw new Error(j.error || 'data candle gagal');
+    return j.bars;
+  }
+  const [{ fetchGateCandles }, { getLastPrice }] = await Promise.all([import('./lib/gate.js'), import('./lib/scanner.js')]);
+  const [feed, price] = await Promise.all([
+    fetchGateCandles('GATE:XAUT_USDT', [{ key: 'c', tf: res, count: res === '1' ? 200 : 160 }]),
+    getLastPrice(symbol()).then(p => p ?? getLastPrice('OANDA:XAUUSD')),
+  ]);
+  const bars = feed.series.c;
+  const shift = (price != null ? price - bars.at(-1).close : 0) + offset;
+  return bars.map(b => ({ ...b, open: b.open + shift, high: b.high + shift, low: b.low + shift, close: b.close + shift }));
+}
+
+function showResultShots(label) {
+  const shots = TFS.map(tf => state.images[tf]).filter(Boolean);
+  $('resultShots').classList.toggle('hidden', !shots.length);
+  $('resultShots').innerHTML = shots.map(s => `<figure><img src="${s.url}" alt="Screenshot ${s.tf}" data-tf="${s.tf}"><figcaption><b>${s.tf}</b> · ${esc(label)}</figcaption></figure>`).join('');
+  $('resultShots').querySelectorAll('img').forEach(img => img.addEventListener('click', async () => {
+    const blob = await (await fetch(img.src)).blob();
+    window.open(URL.createObjectURL(blob), '_blank', 'noopener');
+  }));
 }
 
 /* ---------------- analysis ---------------- */
 async function run(mode) {
   if (state.busy) return;
-  const images = TFS.map(tf => state.images[tf]).filter(Boolean).map(({ tf, mediaType, data }) => ({ tf, mediaType, data }));
-  if (!images.length) return msg('Masukkan minimal 1 screenshot (H1 atau M1) dulu.');
+  const auto = source() === 'auto';
+  if (!auto && !TFS.some(tf => state.images[tf])) return msg('Masukkan minimal 1 screenshot (H1 atau M1) dulu, atau pilih "Otomatis dari TradingView".');
   const key = store.get('apiKey', '');
   if (!key && !state.server?.serverKey) { msg('Isi API key Anthropic dulu di Pengaturan.'); return openSettings(); }
   msg('');
@@ -145,8 +217,10 @@ async function run(mode) {
   state.abort = new AbortController();
   document.querySelectorAll('.mode-btn').forEach(b => { b.disabled = true; b.classList.toggle('active', b.dataset.mode === mode); });
   $('resultCard').classList.remove('hidden');
-  $('resultTitle').innerHTML = `3 · Hasil analisa <span class="mode-chip ${mode}">${mode === 'limit' ? 'ENTRY LIMIT' : 'ENTRY STOP'}</span> <span class="small muted">${images.map(i => i.tf).join(' + ')}</span>`;
+  $('resultTitle').innerHTML = `3 · Hasil analisa <span class="mode-chip ${mode}">${mode === 'limit' ? 'ENTRY LIMIT' : 'ENTRY STOP'}</span>`;
   $('thinking').classList.remove('hidden');
+  $('thinkingText').textContent = 'Claude sedang membaca chart…';
+  $('resultShots').classList.add('hidden');
   $('output').innerHTML = '';
   $('resultMeta').textContent = '';
   $('stopBtn').classList.remove('hidden');
@@ -161,12 +235,19 @@ async function run(mode) {
   };
   const t0 = Date.now();
   try {
+    let label = 'screenshot upload';
+    if (auto) label = await autoCapture((t) => { $('thinkingText').textContent = t; });
+    showResultShots(label);
+    const images = TFS.map(tf => state.images[tf]).filter(Boolean).map(({ tf, mediaType, data }) => ({ tf, mediaType, data }));
+    if (!images.length) throw new Error('Tidak ada screenshot untuk dianalisa');
+    $('thinkingText').textContent = 'Claude sedang membaca chart…';
     const info = state.server ? await runOnServer(mode, images, key, onText) : await runInBrowser(mode, images, key, onText);
     renderOutput(false);
     const secs = Math.round((Date.now() - t0) / 1000);
     if (info?.refusal) $('resultMeta').textContent = `Claude menolak menganalisa gambar ini (${info.refusal}).`;
     else $('resultMeta').textContent = `${info?.model || 'Claude'} · ${secs} detik${info?.usage?.output ? ` · ${info.usage.input} token masuk / ${info.usage.output} keluar` : ''}`;
     if (state.text.trim()) saveHistory(mode, images.map(i => i.tf), state.text);
+    $('resultTitle').insertAdjacentHTML('beforeend', ` <span class="small muted">${images.map(i => i.tf).join(' + ')} · ${esc(label)}</span>`);
   } catch (e) {
     renderOutput(false);
     const aborted = e?.name === 'AbortError' || /abort/i.test(e?.message || '');
@@ -320,21 +401,18 @@ function openSettings() {
 
 /* ---------------- TradingView widgets ---------------- */
 function setupTradingView() {
-  const sel = $('tvSymbol');
-  sel.innerHTML = TV_SYMBOLS.map(s => `<option>${esc(s)}</option>`).join('');
-  sel.value = store.get('tvSymbol', 'OANDA:XAUUSD');
-  sel.addEventListener('change', () => { store.set('tvSymbol', sel.value); loadWidgets(); });
   // load the widgets only when they scroll into view (they are heavy)
-  const io = new IntersectionObserver((entries) => { if (entries.some(e => e.isIntersecting)) { io.disconnect(); loadWidgets(); } });
+  const io = new IntersectionObserver((entries) => { if (entries.some(e => e.isIntersecting)) { io.disconnect(); state.widgets = true; loadWidgets(); } });
   io.observe($('tvH1'));
 }
 
 function loadWidgets() {
+  if (!state.widgets) return;
   const make = () => {
     for (const [id, interval] of [['tvH1', '60'], ['tvM1', '1']]) {
       $(id).innerHTML = '';
       new window.TradingView.widget({
-        container_id: id, autosize: true, symbol: $('tvSymbol').value, interval, timezone: 'Asia/Jakarta',
+        container_id: id, autosize: true, symbol: symbol(), interval, timezone: 'Asia/Jakarta',
         theme: 'dark', style: '1', locale: 'id', hide_side_toolbar: true, allow_symbol_change: false, save_image: true,
       });
     }

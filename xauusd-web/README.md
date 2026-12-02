@@ -1,7 +1,7 @@
 # XAUUSD Analyzer
 
 ## AI Analyst (halaman utama)
-Kirim screenshot chart **H1** dan **M1** (klik, seret, atau Ctrl+V; atau tombol **Ambil dari TradingView Desktop** kalau Desktop terhubung), lalu pilih:
+Klik **ENTRY LIMIT** atau **ENTRY STOP**: web otomatis mengambil screenshot **H1** dan **M1** — dari chart TradingView Desktop kamu kalau web jalan di laptop dan Desktop terhubung (timeframe chart dikembalikan setelahnya), selain itu web menggambar chart H1/M1 sendiri dari data harga (feed TradingView di laptop, XAUT Gate.io yang disinkron di GitHub Pages). Kedua screenshot ditampilkan bersama kesimpulan setup. Pilihan "Upload manual" tetap ada. Tombolnya:
 - **ENTRY LIMIT** — prompt "AI Market Analyst Pro" versi Limit Order (Buy Limit / Sell Limit saja)
 - **ENTRY STOP** — prompt versi Stop Order (Buy Stop / Sell Stop saja)
 
