@@ -1,5 +1,13 @@
 # XAUUSD Analyzer
 
+## AI Analyst (halaman utama)
+Kirim screenshot chart **H1** dan **M1** (klik, seret, atau Ctrl+V; atau tombol **Ambil dari TradingView Desktop** kalau Desktop terhubung), lalu pilih:
+- **ENTRY LIMIT** — prompt "AI Market Analyst Pro" versi Limit Order (Buy Limit / Sell Limit saja)
+- **ENTRY STOP** — prompt versi Stop Order (Buy Stop / Sell Stop saja)
+
+Analisa dibuat oleh **Claude Opus 5.5** (`lib/vision.js`, prompt di `lib/prompts.js`), streaming ke halaman, dengan fallback model otomatis kalau ditolak classifier. Butuh **API key Anthropic**: isi di ⚙ Pengaturan (disimpan di browser), atau set `ANTHROPIC_API_KEY` sebelum `node xauusd-web/server.js`. Di GitHub Pages browser memanggil API langsung dengan key dari Pengaturan. Halaman analisa kuantitatif lama ada di `market.html`.
+
+
 Web lokal untuk analisa XAUUSD sekali klik — tombol **ANALISA MARKET**.
 
 ```

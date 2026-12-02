@@ -1,2 +1,3 @@
 .drawn.json
 dist/
+node_modules/

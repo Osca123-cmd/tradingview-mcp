@@ -3,11 +3,12 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>XAUUSD Analyzer</title>
+  <title>XAUUSD AI Analyst</title>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="style.css">
+  <link rel="stylesheet" href="ai.css">
   <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='7' fill='%23e9b949'/><text x='16' y='22' font-size='14' font-family='Arial' font-weight='700' text-anchor='middle' fill='%230b0d10'>Au</text></svg>">
 </head>
 <body>
@@ -15,161 +16,109 @@
     <div class="brand">
       <div class="logo">Au</div>
       <div>
-        <div class="brand-title">XAUUSD Analyzer</div>
-        <div class="brand-sub" id="brandSub">SMC · Supply/Demand · FVG · Liquidity — data TradingView</div>
+        <div class="brand-title">XAUUSD AI Analyst</div>
+        <div class="brand-sub">Analisa screenshot chart H1 + M1 · price action only · Claude Opus 5.5</div>
       </div>
     </div>
     <div class="controls">
-      <label class="field">
-        <span>Feed</span>
-        <select id="symbol"></select>
-      </label>
-      <div id="desktop" class="pill pill-off" title="Status TradingView Desktop">
-        <span class="dot"></span><span id="desktopText">Desktop: cek…</span>
+      <a class="nav-link" href="market.html">Analisa kuantitatif →</a>
+      <div id="desktop" class="pill pill-off hidden" title="Status TradingView Desktop">
+        <span class="dot"></span><span id="desktopText">Desktop</span>
       </div>
-      <label class="toggle" title="Analisa ulang otomatis tiap 5 menit">
-        <input type="checkbox" id="auto"> <span>Auto 5m</span>
-      </label>
-      <button id="analyze" class="btn-gold">
-        <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path fill="currentColor" d="M3 17l6-6 4 4 8-8v5h2V3h-9v2h5l-6 6-4-4-7.4 7.4z"/></svg>
-        <span>ANALISA MARKET</span>
-      </button>
+      <button id="settingsBtn" class="btn-ghost" aria-haspopup="dialog">⚙ Pengaturan</button>
     </div>
   </header>
 
-  <main id="app">
-    <section id="empty" class="empty">
-      <div class="empty-card">
-        <div class="empty-icon">Au</div>
-        <h1>Klik <em>Analisa Market</em> untuk membaca XAUUSD</h1>
-        <p>Data candle D1 · H4 · M30 · M5 diambil langsung dari feed chart TradingView, ditambah rating teknikal TradingView. Struktur dibaca dari H4 + M30, entry divalidasi di M5.</p>
-        <ul class="empty-list">
-          <li>Trend H4/M30 dinyatakan di awal (NAIK / TURUN / SIDEWAYS)</li>
-          <li>Zona supply/demand, FVG, BOS/CHoCH, liquidity &amp; sweep</li>
-          <li>Entry dalam zona, scale-in, SL anti stop-hunt, TP bertahap (TP1 ≥ 1:1.5)</li>
-          <li>Kalau TradingView Desktop terhubung: peta bisa langsung digambar di chart kamu</li>
-        </ul>
+  <main class="ai">
+    <section class="card shots">
+      <div class="card-head">
+        <div class="card-title">1 · Screenshot chart</div>
+        <div class="shot-actions">
+          <button id="captureBtn" class="btn-ghost hidden" title="Ambil screenshot H1 dan M1 langsung dari chart TradingView Desktop">📸 Ambil dari TradingView Desktop</button>
+        </div>
+      </div>
+      <p class="small muted hint">Klik kotak untuk pilih gambar, seret gambar ke sini, atau tempel (Ctrl+V). Minimal 1 gambar; 2 gambar (H1 + M1) hasilnya lebih lengkap.</p>
+      <div class="slots">
+        <div class="slot" data-tf="H1" tabindex="0" role="button" aria-label="Screenshot H1">
+          <div class="slot-tag">H1 <span>konteks / struktur</span></div>
+          <div class="slot-empty"><div class="slot-icon">＋</div><div>Screenshot <b>H1</b></div><div class="small muted">klik · seret · Ctrl+V</div></div>
+          <img alt="Screenshot H1" class="hidden">
+          <button class="slot-clear hidden" title="Hapus gambar" aria-label="Hapus screenshot H1">✕</button>
+          <input type="file" accept="image/*" hidden>
+        </div>
+        <div class="slot" data-tf="M1" tabindex="0" role="button" aria-label="Screenshot M1">
+          <div class="slot-tag">M1 <span>area entry</span></div>
+          <div class="slot-empty"><div class="slot-icon">＋</div><div>Screenshot <b>M1</b></div><div class="small muted">klik · seret · Ctrl+V</div></div>
+          <img alt="Screenshot M1" class="hidden">
+          <button class="slot-clear hidden" title="Hapus gambar" aria-label="Hapus screenshot M1">✕</button>
+          <input type="file" accept="image/*" hidden>
+        </div>
       </div>
     </section>
 
-    <section id="loading" class="loading hidden">
-      <div class="spinner"></div>
-      <div id="loadingText">Mengambil data TradingView…</div>
+    <section class="card modes">
+      <div class="card-title">2 · Pilih jenis entry</div>
+      <div class="mode-btns">
+        <button class="mode-btn limit" data-mode="limit">
+          <span class="mode-name">ENTRY LIMIT</span>
+          <span class="mode-sub">Buy Limit · Sell Limit — entry di support/demand, resistance/supply, pullback</span>
+        </button>
+        <button class="mode-btn stop" data-mode="stop">
+          <span class="mode-name">ENTRY STOP</span>
+          <span class="mode-sub">Buy Stop · Sell Stop — entry saat breakout struktur</span>
+        </button>
+      </div>
+      <div id="formMsg" class="small form-msg"></div>
     </section>
 
-    <section id="error" class="error hidden"></section>
-
-    <section id="result" class="hidden">
-      <div class="hero">
-        <div class="hero-price">
-          <div class="label" id="symLabel">OANDA:XAUUSD</div>
-          <div class="price mono" id="price">—</div>
-          <div class="muted small" id="updated">—</div>
-          <div class="mt-sync">
-            <input id="mtPrice" type="number" step="0.01" inputmode="decimal" placeholder="Harga MT" aria-label="Harga XAUUSD di MetaTrader">
-            <button id="mtSync" class="btn-ghost" title="Geser semua level ke harga broker kamu">Sinkron MT</button>
-            <button id="mtReset" class="btn-ghost subtle" title="Hapus koreksi MT">Reset</button>
-          </div>
-          <div class="small muted" id="syncInfo"></div>
-        </div>
-        <div class="hero-trend">
-          <div class="label">Kondisi market</div>
-          <div class="trend" id="trend">—</div>
-          <div class="muted small" id="trendSub"></div>
-        </div>
-        <div class="hero-pd">
-          <div class="label">Premium / Discount (range H4)</div>
-          <div class="pdbar"><div class="pd-eq"></div><div class="pd-mark" id="pdMark"></div></div>
-          <div class="pd-scale mono small"><span id="pdLow">—</span><span id="pdZone" class="pd-zone">—</span><span id="pdHigh">—</span></div>
-        </div>
-        <div class="hero-ratings" id="ratings"></div>
-      </div>
-
-      <div class="card playbook" id="playbook">
-        <div class="pb-main">
-          <div class="label">Strategi untuk kondisi ini</div>
-          <div class="pb-name" id="pbName">—</div>
-          <p class="pb-sum" id="pbSum"></p>
-          <div class="pb-why small muted" id="pbWhy"></div>
-        </div>
-        <div class="pb-manage">
-          <div class="label">Kelola posisi</div>
-          <ul id="pbManage"></ul>
-        </div>
-        <div class="pb-bt">
-          <div class="label">Bukti backtest (walk-forward)</div>
-          <div id="pbBt" class="small muted">Menghitung backtest…</div>
+    <section class="card result hidden" id="resultCard" aria-live="polite">
+      <div class="card-head">
+        <div class="card-title" id="resultTitle">3 · Hasil analisa</div>
+        <div class="result-actions">
+          <button id="stopBtn" class="btn-ghost subtle hidden">Batalkan</button>
+          <button id="copyBtn" class="btn-ghost subtle hidden">Salin</button>
         </div>
       </div>
-
-      <div class="grid">
-        <div class="card chart-card">
-          <div class="card-head">
-            <div class="tabs" id="chartTabs">
-              <button data-tf="h4">H4</button>
-              <button data-tf="m30" class="active">M30</button>
-              <button data-tf="m5">M5</button>
-              <button data-tf="live" class="live-tab">TradingView Live</button>
-            </div>
-            <div class="legend small">
-              <span><i class="sw sw-demand"></i>Demand</span>
-              <span><i class="sw sw-supply"></i>Supply</span>
-              <span><i class="sw sw-fvg"></i>FVG</span>
-              <span><i class="sw sw-entry"></i>Entry</span>
-            </div>
-          </div>
-          <div class="chart-wrap">
-            <div id="chart"></div>
-            <canvas id="overlay"></canvas>
-            <div id="tvlive" class="hidden"></div>
-          </div>
-        </div>
-
-        <div class="card plan-card">
-          <div class="card-head">
-            <div class="tabs" id="planTabs">
-              <button data-dir="buy">BUY</button>
-              <button data-dir="sell">SELL</button>
-            </div>
-            <span id="gradeBadge" class="grade">—</span>
-          </div>
-          <div id="plan"></div>
-          <div class="calc">
-            <div class="calc-title">Kalkulator lot</div>
-            <div class="calc-row">
-              <label class="field"><span>Modal ($)</span><input type="number" id="balance" min="1" step="1" value="14"></label>
-              <label class="field"><span>Risk (%)</span><input type="number" id="riskPct" min="0.5" max="100" step="0.5" value="5"></label>
-            </div>
-            <div id="calcOut" class="calc-out small"></div>
-          </div>
-          <div class="desk-actions">
-            <button id="drawBtn" class="btn-ghost">Gambar di TradingView Desktop</button>
-            <button id="clearBtn" class="btn-ghost subtle">Hapus gambar</button>
-          </div>
-          <div id="deskMsg" class="small muted"></div>
-        </div>
-      </div>
-
-      <div class="grid3">
-        <div class="card">
-          <div class="card-title">Ringkasan analisa</div>
-          <ol id="narrative" class="narrative"></ol>
-        </div>
-        <div class="card">
-          <div class="card-title">Multi-timeframe</div>
-          <div class="table-wrap"><table class="mtf" id="mtf"></table></div>
-        </div>
-        <div class="card">
-          <div class="card-title">Level kunci &amp; likuiditas</div>
-          <div id="levels" class="levels"></div>
-        </div>
-      </div>
-
-      <p class="disclaimer small muted">Analisa otomatis berbasis aturan (bukan saran investasi). Selalu cek ulang di chart, tunggu candle close, dan pakai risk yang kamu sanggup tanggung. <span id="source"></span></p>
+      <div id="thinking" class="thinking hidden"><div class="spinner"></div><span>Claude sedang membaca chart…</span></div>
+      <div id="output" class="md"></div>
+      <div id="resultMeta" class="small muted"></div>
     </section>
+
+    <section class="card history hidden" id="historyCard">
+      <div class="card-title">Riwayat analisa (tersimpan di browser ini)</div>
+      <div id="history"></div>
+    </section>
+
+    <section class="card tv">
+      <div class="card-head">
+        <div class="card-title">Chart TradingView (live)</div>
+        <select id="tvSymbol" aria-label="Simbol chart TradingView"></select>
+      </div>
+      <div class="tv-grid">
+        <div><div class="small muted">H1</div><div id="tvH1" class="tv-box"></div></div>
+        <div><div class="small muted">M1</div><div id="tvM1" class="tv-box"></div></div>
+      </div>
+    </section>
+
+    <p class="disclaimer small muted">Analisa AI dari screenshot, bukan saran investasi. Selalu cek ulang level di chart broker kamu dan pakai risk yang sanggup kamu tanggung.</p>
   </main>
 
-  <script src="https://unpkg.com/lightweight-charts@4.1.3/dist/lightweight-charts.standalone.production.js"></script>
-  <script src="app.js"></script>
+  <dialog id="settings" class="settings">
+    <form method="dialog">
+      <h2>Pengaturan</h2>
+      <label class="field wide">
+        <span>API key Anthropic (Claude)</span>
+        <input id="apiKey" type="password" autocomplete="off" spellcheck="false" placeholder="sk-ant-...">
+      </label>
+      <p class="small muted" id="keyNote">Key disimpan hanya di browser ini dan dikirim hanya untuk analisa. Buat key di console.anthropic.com → API Keys.</p>
+      <div class="settings-btns">
+        <button value="cancel" class="btn-ghost subtle">Tutup</button>
+        <button id="clearKey" type="button" class="btn-ghost subtle">Hapus key</button>
+        <button id="saveKey" value="save" class="btn-gold">Simpan</button>
+      </div>
+    </form>
+  </dialog>
+
+  <script type="module" src="ai.js"></script>
 </body>
 </html>

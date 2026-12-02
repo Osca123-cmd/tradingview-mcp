@@ -3,7 +3,7 @@
  * Used to read the user's chart symbol and to draw the analysis map on it.
  */
 /* global AbortSignal */
-import { readFileSync, writeFileSync } from 'node:fs';
+import { readFileSync, writeFileSync, unlinkSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import * as core from '../../src/core/index.js';
 import { CDP_HOST, CDP_PORT, disconnect, evaluateAsync, getChartApi, requireFinite } from '../../src/connection.js';
@@ -158,4 +158,27 @@ export async function drawAnalysis(a, { which = 'primary' } = {}) {
     try { await core.ui.keyboard({ key: 'Escape' }); } catch { /* ignore */ }
   }
   return { drawn: drawn.length, names: drawn, skipped, limitHit, lastError, symbol: a.symbol };
+}
+
+/**
+ * Screenshot the desktop chart on H1 and M1 for the AI analyst, then put the chart back on
+ * the timeframe it was on. Returns [{ tf, mediaType, data(base64) }].
+ */
+export async function captureTimeframes(list = [{ tf: 'H1', res: '60' }, { tf: 'M1', res: '1' }]) {
+  if (!(await cdpReachable())) throw new Error('TradingView Desktop tidak terhubung (jalankan dengan --remote-debugging-port=9222)');
+  const st = await onChart(() => core.chart.getState());
+  const original = String(st.resolution);
+  const out = [];
+  try {
+    for (const { tf, res } of list) {
+      await core.chart.setTimeframe({ timeframe: res });
+      await new Promise(r => setTimeout(r, 1200)); // let candles and drawings repaint
+      const shot = await core.capture.captureScreenshot({ region: 'full', filename: `ai_${tf}_${Date.now()}`, waitForRender: true });
+      out.push({ tf, mediaType: 'image/png', data: readFileSync(shot.file_path).toString('base64'), symbol: st.symbol });
+      try { unlinkSync(shot.file_path); } catch { /* keep if locked */ }
+    }
+  } finally {
+    try { await core.chart.setTimeframe({ timeframe: original }); } catch { /* best effort */ }
+  }
+  return out;
 }

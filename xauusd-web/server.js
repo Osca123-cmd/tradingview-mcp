@@ -17,6 +17,8 @@ import { getRatings } from './lib/scanner.js';
 import { analyze, TFS } from './lib/engine.js';
 import { runBacktest } from './lib/backtest.js';
 import { SYMBOLS, shiftSeries, MAX_OFFSET } from './lib/symbols.js';
+import Anthropic from '@anthropic-ai/sdk';
+import { streamAnalysis, describeError, validate, MODEL } from './lib/vision.js';
 
 const PUBLIC_MODE = process.env.XAU_PUBLIC === '1' || !!process.env.REPL_ID;
 const HOST = process.env.HOST || (PUBLIC_MODE ? '0.0.0.0' : '127.0.0.1');
@@ -71,10 +73,37 @@ function send(res, code, body, type = 'application/json; charset=utf-8') {
   res.end(typeof body === 'string' || Buffer.isBuffer(body) ? body : JSON.stringify(body));
 }
 
-async function readJson(req) {
+async function readJson(req, limit = 1e5) {
   let raw = '';
-  for await (const chunk of req) { raw += chunk; if (raw.length > 1e5) throw new Error('body too large'); }
+  for await (const chunk of req) { raw += chunk; if (raw.length > limit) throw new Error('Data terlalu besar'); }
   return raw ? JSON.parse(raw) : {};
+}
+
+// a key typed in the page wins; otherwise the server's own credentials (local use only)
+const serverHasKey = () => !PUBLIC_MODE && !!(process.env.ANTHROPIC_API_KEY || process.env.ANTHROPIC_AUTH_TOKEN);
+
+async function aiAnalyze(req, res) {
+  const body = await readJson(req, 16e6);
+  const mode = body.mode, images = body.images;
+  try { validate(mode, images); } catch (e) { return send(res, 400, { error: e.message }); }
+  const pageKey = String(req.headers['x-anthropic-key'] || '').trim();
+  if (!pageKey && !serverHasKey()) return send(res, 401, { error: 'API key Anthropic belum diisi — buka Pengaturan dan tempel API key kamu.' });
+  const client = new Anthropic(pageKey ? { apiKey: pageKey } : {});
+  // newline-delimited JSON events: {t:"text",v}, {t:"done",...}, {t:"error",v}
+  res.writeHead(200, { 'Content-Type': 'application/x-ndjson; charset=utf-8', 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff' });
+  const emit = (o) => res.write(JSON.stringify(o) + '\n');
+  // stop paying for tokens when the page cancels or closes
+  const ctrl = new AbortController();
+  res.on('close', () => { if (!res.writableEnded) ctrl.abort(); });
+  try {
+    const info = await streamAnalysis(client, mode, images, (t) => emit({ t: 'text', v: t }), { signal: ctrl.signal });
+    emit({ t: 'done', ...info });
+  } catch (e) {
+    if (ctrl.signal.aborted) return res.end();
+    console.error('[xauusd-web] ai', e?.status || '', e?.message);
+    emit({ t: 'error', v: describeError(Anthropic, e) });
+  }
+  res.end();
 }
 
 const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.svg': 'image/svg+xml', '.png': 'image/png', '.ico': 'image/x-icon' };
@@ -91,6 +120,9 @@ const server = http.createServer(async (req, res) => {
     }
 
     if (url.pathname === '/api/symbols') return send(res, 200, SYMBOLS);
+
+    if (url.pathname === '/api/ai/config') return send(res, 200, { model: MODEL, serverKey: serverHasKey(), desktop: !!desktop });
+    if (url.pathname === '/api/ai/analyze' && req.method === 'POST') return aiAnalyze(req, res);
 
     if (url.pathname === '/api/analyze') {
       const symbol = (url.searchParams.get('symbol') || 'OANDA:XAUUSD').toUpperCase();
@@ -131,6 +163,10 @@ const server = http.createServer(async (req, res) => {
       const a = lastAnalysis.get(symbol);
       if (!a) return send(res, 409, { error: 'Jalankan Analisa Market dulu' });
       return send(res, 200, await desktop.drawAnalysis(a, { which: body.which === 'both' ? 'both' : 'primary' }));
+    }
+
+    if (url.pathname === '/api/desktop/capture' && req.method === 'POST') {
+      return send(res, 200, { images: await desktop.captureTimeframes() });
     }
 
     if (url.pathname === '/api/desktop/clear' && req.method === 'POST') {
