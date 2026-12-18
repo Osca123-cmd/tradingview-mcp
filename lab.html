@@ -1,0 +1,207 @@
+<!doctype html>
+<html lang="id">
+<head>
+  <meta charset="utf-8">
+  <meta name="lab-static" content="1">
+  <script type="importmap">{"imports":{"node:fs":"./lib/lab/browser/fs.js","node:path":"./lib/lab/browser/path.js","node:crypto":"./lib/lab/browser/crypto.js"}}</script>
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>AI Strategy Lab — XAUUSD & Bitcoin</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="style.css">
+  <link rel="stylesheet" href="lab.css">
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='7' fill='%23e9b949'/><text x='16' y='22' font-size='13' font-family='Arial' font-weight='700' text-anchor='middle' fill='%230b0d10'>AI</text></svg>">
+</head>
+<body>
+  <header class="top">
+    <div class="brand">
+      <div class="logo">AI</div>
+      <div>
+        <div class="brand-title">AI Strategy Lab</div>
+        <div class="brand-sub">XAUUSD · Bitcoin · 10 agen · riset → backtest → voting → persetujuan → eksekusi</div>
+      </div>
+    </div>
+    <div class="controls">
+      <a class="nav-link" href="index.html">AI Analyst</a>
+      
+      <div class="modes" id="modes" role="tablist" aria-label="Mode">
+        <button data-mode="demo">Demo</button>
+        <button data-mode="paper">Paper / Testnet</button>
+        <button data-mode="live">Live</button>
+      </div>
+      <div id="streamPill" class="pill pill-off"><span class="dot"></span><span id="streamText">menghubungkan…</span></div>
+      <button id="killBtn" class="kill" title="Tutup semua posisi dan blokir semua order baru">⏻ KILL SWITCH</button>
+    </div>
+  </header>
+
+  <div id="killBar" class="kill-bar hidden">
+    <span>🛑 <b>Kill switch aktif</b> — <span id="killText"></span>. Semua posisi ditutup, tidak ada order baru.</span>
+    <button id="killReset" class="btn-ghost">Reset kill switch</button>
+  </div>
+  <div id="modeBar" class="mode-bar"></div>
+
+  <main class="lab">
+    <div id="tokenGate" class="card gate hidden">
+      <div class="card-title">Token lab</div>
+      <p class="small muted">Server ini bisa diakses dari luar, jadi lab butuh token (nilai <code>LAB_TOKEN</code> atau <code>BOT_TOKEN</code> di server).</p>
+      <form id="tokenForm" class="row"><input id="tokenInput" type="password" autocomplete="off" placeholder="LAB_TOKEN"><button class="btn-gold">Masuk</button></form>
+    </div>
+    <div id="err" class="error hidden"></div>
+
+    <!-- asset tiles + run -->
+    <section class="tiles">
+      <div class="tile run-tile">
+        <div class="label">Lab run</div>
+        <div id="runStatus" class="run-status">—</div>
+        <div id="runMeta" class="small muted">—</div>
+        <button id="runBtn" class="btn-gold">▶ Jalankan Lab</button>
+      </div>
+      <div class="tile asset-tile" id="tile-XAUUSD"></div>
+      <div class="tile asset-tile" id="tile-BTCUSDT"></div>
+      <div class="tile equity-tile">
+        <div class="label">Ekuitas penerapan (<span id="eqMode">—</span>)</div>
+        <div id="eqTotal" class="mono big">—</div>
+        <canvas id="eqSpark" height="54"></canvas>
+        <div id="eqMeta" class="small muted">—</div>
+      </div>
+    </section>
+
+    <!-- pipeline -->
+    <section class="card pipeline-card">
+      <div class="card-head"><div class="card-title">Alur kerja AI — langkah demi langkah</div><div id="pipeHint" class="small muted">Klik langkah untuk melihat datanya</div></div>
+      <div id="pipeline" class="pipeline"></div>
+      <div id="stepDetail" class="step-detail hidden"></div>
+    </section>
+
+    <nav class="tabs" id="tabs">
+      <button data-tab="lab" class="on">🧪 Strategi & Voting</button>
+      <button data-tab="backtest">🔬 Backtest</button>
+      <button data-tab="live">⚡ Live & Keputusan</button>
+      <button data-tab="research">📚 Peta Riset</button>
+      <button data-tab="risk">🛡️ Risiko & Koneksi</button>
+      <button data-tab="audit">🧾 Jejak Audit</button>
+    </nav>
+
+    <!-- TAB: strategies + votes -->
+    <section class="tab" data-tab="lab">
+      <div class="grid-lab">
+        <div class="card">
+          <div class="card-head"><div class="card-title">Pikiran agen (live)</div><label class="toggle"><input id="autoscroll" type="checkbox" checked> auto-scroll</label></div>
+          <div id="thoughts" class="thoughts mono small"></div>
+        </div>
+        <div class="card">
+          <div class="card-head"><div class="card-title">Suara agen</div><div class="small muted">✓ setuju · ✗ tolak · – abstain · 🛡 risiko punya veto</div></div>
+          <div class="table-wrap"><table class="votes" id="votes"></table></div>
+        </div>
+      </div>
+      <div class="card-head"><div class="card-title big-title">Kartu strategi</div><div class="filters" id="cardFilter"><button data-f="all" class="on">Semua</button><button data-f="XAUUSD">XAU</button><button data-f="BTCUSDT">BTC</button><button data-f="rec">Direkomendasikan</button></div></div>
+      <div id="cards" class="cards"></div>
+    </section>
+
+    <!-- TAB: backtest -->
+    <section class="tab hidden" data-tab="backtest">
+      <div class="card">
+        <div class="card-head"><div class="card-title" id="btTitle">Pilih strategi</div><select id="btSelect" class="sel"></select></div>
+        <div class="legend small muted"><span class="lg up"></span>Trend naik <span class="lg down"></span>Trend turun <span class="lg range"></span>Range <span class="lg vol"></span>Volatil · <span class="lg-split">┊</span> batas in-sample / out-of-sample · ▲ long ▼ short (hijau = profit)</div>
+        <canvas id="btPrice" class="chart" height="300"></canvas>
+        <div class="grid2c">
+          <div><div class="label">Kurva ekuitas & drawdown</div><canvas id="btEquity" class="chart" height="190"></canvas></div>
+          <div><div class="label">Performa per rezim (rata-rata R per trade)</div><canvas id="btRegime" class="chart" height="190"></canvas></div>
+        </div>
+        <div id="btStats" class="bt-stats"></div>
+      </div>
+    </section>
+
+    <!-- TAB: live -->
+    <section class="tab hidden" data-tab="live">
+      <div class="card">
+        <div class="card-head"><div class="card-title">Posisi & penerapan</div><div class="small muted" id="liveNote"></div></div>
+        <div class="table-wrap"><table class="grid-table" id="deps"></table></div>
+      </div>
+      <div id="liveCharts" class="live-charts"></div>
+      <div class="card">
+        <div class="card-head"><div class="card-title">Bagaimana AI mengambil keputusan terakhir</div><select id="decSelect" class="sel"></select></div>
+        <div id="decision" class="decision muted small">Belum ada keputusan — terapkan strategi dulu.</div>
+      </div>
+      <div class="card">
+        <div class="card-title">Riwayat keputusan</div>
+        <div id="decHistory" class="dec-history small"></div>
+      </div>
+    </section>
+
+    <!-- TAB: research -->
+    <section class="tab hidden" data-tab="research">
+      <div class="grid-research">
+        <div class="card">
+          <div class="card-head"><div class="card-title">Peta riset: makalah → temuan → strategi</div><div class="legend small muted"><span class="dotk paper"></span>makalah <span class="dotk insight"></span>temuan <span class="dotk family"></span>keluarga strategi <span class="dotk control"></span>kontrol</div></div>
+          <svg id="rmap" class="rmap" viewBox="0 0 1000 620" role="img" aria-label="Peta riset"></svg>
+          <div id="rmapInfo" class="small muted">Arahkan kursor ke node untuk detail.</div>
+        </div>
+        <div class="card">
+          <div class="card-title">Perpustakaan makalah</div>
+          <div id="papers" class="papers small"></div>
+          <details class="add-paper"><summary>+ Tambah makalah (agen riset akan mengekstrak temuannya)</summary>
+            <form id="paperForm" class="form">
+              <input name="title" placeholder="Judul" required>
+              <input name="authors" placeholder="Penulis">
+              <input name="year" type="number" placeholder="Tahun">
+              <textarea name="summary" rows="5" placeholder="Abstrak / ringkasan (bahasa Inggris dikenali paling baik: momentum, reversal, regime, sentiment, breakout…)" required></textarea>
+              <button class="btn-gold">Tambah & ekstrak</button>
+            </form>
+          </details>
+        </div>
+      </div>
+    </section>
+
+    <!-- TAB: risk + keys -->
+    <section class="tab hidden" data-tab="risk">
+      <div class="grid2c">
+        <div class="card">
+          <div class="card-title">Kontrol risiko</div>
+          <form id="riskForm" class="form risk-form">
+            <label class="field">Risiko per trade (% ekuitas, maks 2)<input name="riskPct" type="number" min="0.1" max="2" step="0.1"></label>
+            <label class="field">Batas rugi harian (jumlah loss, min 6)<input name="maxDailyLosses" type="number" min="6" max="20" step="1"></label>
+            <button class="btn-gold">Simpan</button>
+          </form>
+          <ul class="rules small">
+            <li><b>Ukuran posisi</b> = ekuitas × risiko% ÷ jarak stop-loss (biaya ikut dihitung), dibulatkan ke bawah.</li>
+            <li><b>Stop-loss / take-profit</b> = kelipatan ATR(14) dari strategi yang disetujui, dipasang di broker (OCO Binance / SL-TP OANDA).</li>
+            <li><b>Batas harian</b>: setelah <span id="ruleLosses">6</span> loss dalam satu hari UTC, atau rugi harian <span id="ruleDayPct">12</span>% — tidak ada entry baru sampai besok.</li>
+            <li><b>Satu posisi per strategi</b>, total risiko terbuka maks 3× risiko per trade.</li>
+            <li><b>Kill switch</b> menutup semua posisi & memblokir order baru sampai di-reset manual.</li>
+            <li><b>Live</b> butuh: <code>LAB_ALLOW_LIVE=1</code> di server, kunci API live, strategi dari data nyata yang kamu setujui, dan ketik <code>LIVE</code>.</li>
+          </ul>
+          <div id="riskDay" class="risk-day"></div>
+        </div>
+        <div class="card">
+          <div class="card-title">Kunci API broker / bursa & Telegram</div>
+          <p id="keysIntro" class="small muted">Kunci dikirim sekali ke server, disimpan terenkripsi (AES-256-GCM), dan tidak pernah dikirim balik ke browser. Untuk Binance buat API key <b>tanpa izin withdraw</b>.</p>
+          <div id="keys" class="keys"></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- TAB: audit -->
+    <section class="tab hidden" data-tab="audit">
+      <div class="card">
+        <div class="card-head"><div class="card-title">Jejak audit (append-only, berantai hash SHA-256)</div><div id="auditVerify" class="small"></div></div>
+        <div class="table-wrap"><table class="grid-table audit" id="audit"></table></div>
+      </div>
+    </section>
+
+    <p class="disclaimer small muted">Lab ini adalah alat riset. Agen-agennya berbasis aturan & statistik (bukan nasihat keuangan). Backtest bisa overfit dan hasil masa lalu tidak menjamin hasil ke depan. Mulai di Demo, lalu Paper/Testnet minimal beberapa minggu sebelum mempertimbangkan Live.</p>
+  </main>
+
+  <dialog id="confirmDlg" class="dlg">
+    <form method="dialog">
+      <div class="dlg-title" id="dlgTitle"></div>
+      <div class="small" id="dlgBody"></div>
+      <input id="dlgInput" class="dlg-input" autocomplete="off">
+      <div class="dlg-foot"><button value="cancel" class="btn-ghost">Batal</button><button value="ok" id="dlgOk" class="btn-gold">Lanjut</button></div>
+    </form>
+  </dialog>
+  <div id="toasts" class="toasts"></div>
+  <script type="module" src="lab.js"></script>
+</body>
+</html>
