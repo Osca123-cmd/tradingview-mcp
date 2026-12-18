@@ -21,6 +21,8 @@ import Anthropic from '@anthropic-ai/sdk';
 import { streamAnalysis, describeError, validate, MODEL } from './lib/vision.js';
 import { createBot } from './lib/bot.js';
 import { timingSafeEqual } from 'node:crypto';
+import { createLab } from './lib/lab/lab.js';
+import { createLabRoutes } from './lib/lab/routes.js';
 
 const PUBLIC_MODE = process.env.XAU_PUBLIC === '1' || !!process.env.REPL_ID;
 const HOST = process.env.HOST || (PUBLIC_MODE ? '0.0.0.0' : '127.0.0.1');
@@ -38,6 +40,12 @@ const bot = PUBLIC_MODE && !process.env.BOT_TOKEN ? null
   : createBot({ dir: process.env.BOT_DIR || join(dirname(fileURLToPath(import.meta.url)), '.bot') });
 // MT5's WebRequest only reaches ports 80 / 443, so the EA gets its own listener on 80 (BRIDGE_PORT=0 turns it off)
 const BRIDGE_PORT = Number(process.env.BRIDGE_PORT ?? (PUBLIC_MODE ? 0 : 80));
+
+// ---- Strategy Lab (/lab.html). Online it needs LAB_TOKEN (or BOT_TOKEN) — it holds broker keys and can trade.
+const LAB_TOKEN = process.env.LAB_TOKEN || process.env.BOT_TOKEN || '';
+const lab = PUBLIC_MODE && !LAB_TOKEN ? null
+  : createLab({ dir: process.env.LAB_DIR || join(dirname(fileURLToPath(import.meta.url)), '.lab') });
+const handleLab = createLabRoutes({ lab, token: LAB_TOKEN, local: LOOPBACK && !PUBLIC_MODE });
 
 
 const lastAnalysis = new Map();
@@ -167,6 +175,7 @@ const server = http.createServer(async (req, res) => {
     }
 
     if (await handleBot(req, res, url)) return;
+    if (await handleLab(req, res, url, { send, readJson })) return;
 
     if (url.pathname === '/api/symbols') return send(res, 200, SYMBOLS);
 
@@ -249,6 +258,7 @@ const server = http.createServer(async (req, res) => {
 server.listen(PORT, HOST, () => {
   console.log(`XAUUSD Analyzer jalan di http://${HOST}:${PORT}${PUBLIC_MODE ? ' (mode online)' : ''}`);
   if (bot) console.log(`Auto trading: http://${HOST === '0.0.0.0' ? '127.0.0.1' : HOST}:${PORT}/bot.html`);
+  if (lab) console.log(`Strategy Lab: http://${HOST === '0.0.0.0' ? '127.0.0.1' : HOST}:${PORT}/lab.html`);
 });
 
 if (bot && BRIDGE_PORT && BRIDGE_PORT !== PORT) {

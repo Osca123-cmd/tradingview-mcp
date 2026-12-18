@@ -63,6 +63,55 @@ Tes: `cd xauusd-web && npm test` (logika keputusan + simulasi EA). File: `lib/au
 
 > Strategi ini belum terbukti menguntungkan (backtest di bawah tipis dan beda per feed). Jalankan di akun demo beberapa minggu dulu.
 
+## Strategy Lab (AI multi-agen, XAUUSD + Bitcoin)
+Halaman **`/lab.html`** adalah laboratorium strategi visual: 10 agen menganalisis data pasar, makalah riset, indikator teknikal, sentimen berita dan rezim pasar, lalu membuat, mem-backtest, menguji ketahanan, memberi suara, dan (setelah kamu setujui) menjalankan serta memantau strategi untuk **XAUUSD** dan **BTCUSDT** (timeframe H1).
+
+```
+node xauusd-web/server.js      # lalu buka http://127.0.0.1:8790/lab.html
+```
+
+**Alur yang ditampilkan langkah demi langkah:** penyerapan data → ekstraksi riset → indikator teknikal → sentimen → deteksi rezim → pembuatan strategi → backtest & ketahanan (out-of-sample 30%, jitter parameter ±20%, Monte Carlo 400×) → pemeriksaan risiko → voting agen → persetujuan kamu → penerapan → pemantauan langsung. Setiap langkah, "pikiran" agen dan suara agen di-stream real-time ke dashboard.
+
+**Tiap strategi menampilkan:** perkiraan return, drawdown maksimum, Sharpe, win rate, profit factor, tingkat risiko (Rendah/Sedang/Tinggi), rezim terbaik/terburuk, skor ketahanan, suara 9 agen + veto agen risiko, dan penjelasan kenapa strategi itu mungkin berhasil (dengan rujukan riset) beserta risikonya. Tab lain: grafik backtest (harga + pita rezim + trade), kurva ekuitas + drawdown, posisi live dengan rantai keputusan per candle (kenapa entry / tunggu / diblokir), peta riset (makalah → temuan → strategi), dan jejak audit.
+
+### Tiga mode
+| Mode | Data | Eksekusi |
+|---|---|---|
+| **Demo** | pasar sintetis (regime-switching) | simulator, uang virtual. Strategi teratas tiap aset langsung dijalankan otomatis supaya alurnya langsung terlihat. |
+| **Paper / Testnet** | candle H1 nyata (feed TradingView; BTC cadangan Binance) | **Binance Spot Testnet** dan/atau **OANDA Practice** bila kuncinya terhubung, selain itu simulator internal dengan harga nyata. Strategi harus kamu setujui dulu. |
+| **Live** | candle H1 nyata | **Binance Spot** / **OANDA fxTrade**, uang nyata. Terkunci sampai: `LAB_ALLOW_LIVE=1` di server, kunci live terhubung, kill switch mati, dan kamu mengetik `LIVE` saat konfirmasi. |
+
+Strategi hasil data demo tidak bisa diterapkan ke Paper/Live; jalankan lab di mode Paper dulu.
+
+### Kontrol risiko (berlaku di semua mode, juga di backtest)
+- **Risiko per trade 2%** dari ekuitas (bisa diturunkan, tidak bisa dinaikkan di atas 2%). Ukuran = ekuitas × risiko ÷ jarak stop (biaya ikut dihitung), dibatasi leverage aset.
+- **Stop-loss / take-profit berbasis ATR(14)**, kelipatannya bagian dari strategi yang diuji. Di broker nyata SL/TP dipasang di sisi broker (OCO di Binance, `stopLossOnFill`/`takeProfitOnFill` di OANDA), jadi posisi tidak telanjang saat server restart.
+- **Batas rugi harian:** setelah **6 trade rugi** dalam satu hari UTC (bisa diatur 6–20, minimal 6), atau rugi harian ≥ risiko × jumlah itu, tidak ada entry baru sampai besok.
+- **Kill switch:** satu tombol menutup semua posisi lab, menghentikan semua penerapan, dan memblokir order baru sampai di-reset manual.
+- Satu posisi per strategi, total risiko terbuka maks 3 × risiko per trade. BTC di Spot hanya long (sinyal short diabaikan).
+- **Log audit** append-only dengan rantai hash SHA-256 (`.lab/audit.jsonl`); tombol "Verifikasi" mendeteksi baris yang diubah/dihapus.
+- **Peringatan Telegram** untuk penerapan, order, SL/TP, batas harian, kill switch, dan error.
+
+### Menghubungkan kunci API (tab "Risiko & Koneksi")
+Kunci disimpan terenkripsi AES-256-GCM di server (`.lab/vault.json`); browser hanya melihat status "terhubung" + 4 karakter terakhir. Tombol **Tes** memeriksa koneksi dan saldo.
+- **Binance Spot Testnet**: buat API key di testnet.binance.vision. **Binance Live**: API key dengan izin *Spot Trading* saja, **tanpa izin withdraw**, idealnya dibatasi IP server.
+- **OANDA Practice / fxTrade**: personal access token + account ID (format `101-001-…`).
+- **Telegram**: token bot dari @BotFather + chat ID kamu.
+
+### Environment
+| Variabel | Fungsi |
+|---|---|
+| `LAB_TOKEN` (atau `BOT_TOKEN`) | wajib kalau server bisa diakses dari luar (versi online); halaman meminta token ini. Tanpa token, lab mati di versi online. Lokal (127.0.0.1) tidak perlu. |
+| `LAB_ALLOW_LIVE=1` | mengizinkan mode Live. Tanpa ini Live selalu terkunci. |
+| `LAB_SECRET` | kunci enkripsi vault. Tanpa ini dibuat file `.lab/master.key` (mode 0600). |
+| `LAB_DIR` | folder data lab (default `xauusd-web/.lab/`, tidak ikut git). |
+
+### Batasan yang perlu kamu tahu
+- Agen-agen di lab ini **berbasis aturan dan statistik** (bukan LLM): keputusannya deterministik dan bisa dijelaskan satu per satu. Pustaka riset berisi 15 makalah/buku klasik (momentum, trend following, mean reversion, rezim, sentimen, overfitting); kamu bisa menambah ringkasan makalah sendiri dan agen riset mengekstrak temuannya dengan kata kunci.
+- Data mode Demo **sintetis**, hasil backtest-nya bukan bukti apa pun tentang pasar nyata. Sentimen demo memakai headline contoh; mode Paper/Live membaca RSS Google News (+ CoinDesk untuk BTC).
+- Backtest memakai hingga 3000 candle H1 terakhir (±4 bulan BTC, ±6 bulan XAUUSD), dengan biaya spread/slippage/fee, fill di open candle berikutnya, dan stop menang bila SL & TP tersentuh di candle yang sama. Tetap saja hasil masa lalu bukan jaminan; mulai dari Paper/Testnet.
+- Di hosting dengan disk sementara (mis. Render free), isi `.lab/` (vault, audit, penerapan) hilang saat restart: isi ulang kunci setelah restart. Penerapan Live yang dipulihkan setelah restart selalu dalam status *dijeda* sampai kamu lanjutkan.
+
 ## Sumber data
 - **Candle D1 / H4 / M30 / M5** — langsung dari feed chart TradingView (`data.tradingview.com`), simbol default `OANDA:XAUUSD` (bisa ganti feed broker di dropdown).
 - **Rating teknikal** M5 / M30 / H4 / D1 — TradingView scanner.
@@ -115,4 +164,5 @@ Yang konsisten di dua feed dan di in-sample maupun out-of-sample: trend kuat pos
 - `lib/regime.js` — deteksi kondisi market + playbook per kondisi.
 - `lib/backtest.js`, `backtest.js` — backtest walk-forward (modul + CLI), juga dipakai `/api/backtest`.
 - `lib/desktop.js` — jembatan ke TradingView Desktop (CDP).
-- `public/` — UI (lightweight-charts + widget TradingView).
+- `lib/lab/` — Strategy Lab: `pipeline.js` (alur agen), `agents.js` (voting), `strategies.js`, `backtest.js`, `regime.js`, `research.js`, `sentiment.js`, `risk.js`, `brokers.js` (simulator, Binance, OANDA), `vault.js`, `audit.js`, `telegram.js`, `lab.js` (runtime + mode), `routes.js` (`/api/lab/*`).
+- `public/` — UI (lightweight-charts + widget TradingView); `lab.html/js/css` untuk Strategy Lab.
