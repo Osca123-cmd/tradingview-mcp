@@ -17,7 +17,13 @@ let selStep = null, cardFilter = 'all', btSel = null, decSel = null, decPinned =
 const prices = {};            // asset -> [[t,o,h,l,c]]
 
 // ------------------------------------------------------------------ api + stream
+// GitHub Pages build: no server, the whole lab runs in this tab (lib/lab/browser/local.js).
+const STATIC = !!document.querySelector('meta[name="lab-static"]');
+let localLab = null;
+const local = async () => (localLab ||= await import('./lib/lab/browser/local.js'));
+
 async function api(path, body) {
+  if (STATIC) return (await local()).request(path, body);
   const res = await fetch(path, { method: body ? 'POST' : 'GET', headers: { 'Content-Type': 'application/json', ...(token ? { 'X-Lab-Token': token } : {}) }, body: body ? JSON.stringify(body) : undefined });
   const data = await res.json().catch(() => ({}));
   if (res.status === 401) { $('tokenGate').classList.remove('hidden'); throw new Error(data.error || 'Token salah'); }
@@ -30,6 +36,10 @@ const act = (fn) => async (...a) => { try { showErr(null); await fn(...a); } cat
 
 let streamCtl = null, retry = 0;
 async function connect() {
+  if (STATIC) {
+    try { (await local()).subscribe(onEvent); setPill('berjalan di browser', true); } catch (e) { showErr(e); setPill('gagal memuat', false); }
+    return;
+  }
   streamCtl?.abort();
   const ctl = streamCtl = new AbortController();
   setPill('menghubungkan…', false);
@@ -125,6 +135,7 @@ function renderHeader() {
   const keys = S.keys || {};
   const venue = (slot) => keys[slot]?.connected ? `<span class="chip ok">${esc(keys[slot].label)} ✓</span>` : `<span class="chip">${esc(keys[slot]?.label)} — belum</span>`;
   bar.innerHTML = S.mode === 'demo' ? '<b>Mode Demo</b> — pasar sintetis & uang virtual. Strategi teratas tiap aset langsung dijalankan supaya kamu bisa melihat seluruh alur. Tidak ada order ke broker.'
+    : S.mode === 'paper' && S.static ? '<b>Mode Paper</b> — candle nyata 1 jam dari Gate.io (emas lewat XAUT/USDT, Bitcoin BTC/USDT), eksekusi simulator di browser ini dengan uang virtual. Strategi harus kamu setujui dulu. Pemantauan hanya berjalan selama tab ini terbuka.'
     : S.mode === 'paper' ? `<b>Mode Paper / Testnet</b> — data pasar nyata. Eksekusi: ${venue('binance_testnet')} ${venue('oanda_practice')} (tanpa kunci = simulator internal dengan harga nyata). Strategi harus kamu setujui dulu.`
       : `<b>Mode LIVE — uang nyata.</b> ${venue('binance_live')} ${venue('oanda_live')} ${S.liveGate?.ok ? '' : `· <span class="neg">${esc(S.liveGate.reasons.join(' · '))}</span>`}`;
 }
@@ -299,7 +310,7 @@ function renderCards() {
         ${s.status === 'proposed' ? `<button class="btn-ghost" data-act="reject" data-id="${s.id}">✗ Tolak</button>` : ''}
         ${s.demo && s.status === 'approved' ? `<button class="btn-gold" data-act="deploy" data-mode="demo" data-id="${s.id}">▶ Jalankan di Demo</button>` : ''}
         ${realActions && !S.deployments.some(d => d.strategyId === s.id && d.mode === 'paper' && d.status !== 'stopped') ? `<button class="btn-gold" data-act="deploy" data-mode="paper" data-id="${s.id}">▶ Paper / Testnet</button>` : ''}
-        ${realActions && !S.deployments.some(d => d.strategyId === s.id && d.mode === 'live' && d.status !== 'stopped') ? `<button class="btn-ghost" data-act="deploy" data-mode="live" data-id="${s.id}" ${S.liveGate?.ok ? '' : `title="${esc(S.liveGate?.reasons?.join('; '))}"`}>⚠ Live</button>` : ''}
+        ${realActions && !S.static && !S.deployments.some(d => d.strategyId === s.id && d.mode === 'live' && d.status !== 'stopped') ? `<button class="btn-ghost" data-act="deploy" data-mode="live" data-id="${s.id}" ${S.liveGate?.ok ? '' : `title="${esc(S.liveGate?.reasons?.join('; '))}"`}>⚠ Live</button>` : ''}
         ${deployed ? `<button class="btn-ghost" data-act="stop" data-id="${deployed.id}">■ Hentikan</button>` : ''}
       </div>
     </article>`;
@@ -430,6 +441,14 @@ function renderRisk() {
   $('ruleLosses').textContent = r.maxDailyLosses; $('ruleDayPct').textContent = Math.round(r.riskPct * r.maxDailyLosses * 100);
   const days = S.risk.days || {};
   $('riskDay').innerHTML = ['demo', 'paper', 'live'].map(m => { const d = days[m]; return `<div class="metric"><span>${m} · hari ${esc(d?.key || '—')}</span><b>${d ? `${d.losses} loss · ${d.wins} win` : '—'}</b>${d?.haltedReason ? `<div class="small neg">BERHENTI: ${esc(d.haltedReason)}</div>` : ''}</div>`; }).join('');
+  if (S.static) {
+    $('keysIntro').classList.add('hidden');
+    $('keys').innerHTML = `<div class="small">Versi GitHub Pages berjalan sepenuhnya di browser, jadi <b>tidak menyimpan kunci API</b> dan tidak bisa mengirim order ke broker (kunci di browser mudah bocor, dan tab yang ditutup tidak bisa menjaga posisi nyata).</div>
+      <div class="small muted" style="margin-top:8px">Untuk Binance Testnet, OANDA Practice, Live dan peringatan Telegram, jalankan versi server di laptop: <code>node xauusd-web/server.js</code> lalu buka <code>http://127.0.0.1:8790/lab.html</code>.</div>
+      <button type="button" class="btn-ghost subtle" id="wipeLocal" style="margin-top:12px">Hapus data lab di browser ini</button>`;
+    $('wipeLocal').onclick = act(async () => { if (!(await ask('Hapus data lab', 'Semua strategi, penerapan, dan log audit yang tersimpan di browser ini akan dihapus.', { okText: 'Hapus', danger: true }))) return; (await local()).reset(); location.reload(); });
+    return;
+  }
   const keys = S.keys || {};
   const fieldLabel = { apiKey: 'API key', apiSecret: 'Secret', token: 'Token API', accountId: 'Account ID (mis. 101-001-1234567-001)', botToken: 'Bot token (dari @BotFather)', chatId: 'Chat ID' };
   $('keys').innerHTML = Object.entries(keys).map(([slot, k]) => `<div class="key ${k.mode === 'live' ? 'live' : ''}">
@@ -549,6 +568,7 @@ function ask(title, body, { input = null, okText = 'Lanjut', danger = false } = 
 const doDeploy = act(async (id, mode) => {
   let confirm = '';
   if (mode === 'live') {
+    if (S.static) throw new Error('Live tidak tersedia di versi GitHub Pages — uang nyata hanya lewat server di laptop (node xauusd-web/server.js)');
     if (!S.liveGate?.ok) throw new Error(`Live terkunci: ${S.liveGate.reasons.join('; ')}`);
     confirm = await ask('Eksekusi UANG NYATA', 'Strategi ini akan mengirim order sungguhan ke broker/bursa dengan risiko 2% per trade. Ketik <b>LIVE</b> untuk melanjutkan.', { input: 'LIVE', okText: 'Jalankan LIVE', danger: true });
     if (confirm == null) return;
@@ -609,6 +629,7 @@ $('modes').addEventListener('click', act(async (e) => {
   const b = e.target.closest('button'); if (!b || b.dataset.mode === S.mode) return;
   let confirm = '';
   if (b.dataset.mode === 'live') {
+    if (S.static) throw new Error('Live tidak tersedia di versi GitHub Pages — uang nyata hanya lewat server di laptop (node xauusd-web/server.js)');
     if (!S.liveGate?.ok) throw new Error(`Live terkunci: ${S.liveGate.reasons.join('; ')}`);
     confirm = await ask('Masuk mode LIVE', 'Mode ini memakai uang nyata. Ketik <b>LIVE</b>.', { input: 'LIVE', danger: true, okText: 'Masuk LIVE' });
     if (confirm == null) return;

@@ -270,3 +270,28 @@ test('lab: demo run → strategies with full metrics → approve/deploy → trad
   assert.ok(audit.entries.some(e => e.action === 'strategy.approve'));
   lab.stop();
 });
+
+// ---------------------------------------------------------------- GitHub Pages build pieces
+test('browser crypto stand-in matches node:crypto (audit chain + signatures)', async () => {
+  const nodeCrypto = await import('node:crypto');
+  const b = await import('../lib/lab/browser/crypto.js');
+  for (const s of ['', 'abc', 'x'.repeat(55), 'y'.repeat(56), 'é漢'.repeat(200)]) {
+    assert.equal(b.createHash('sha256').update(s).digest('hex'), nodeCrypto.createHash('sha256').update(s).digest('hex'));
+    assert.equal(b.createHmac('sha256', 'k').update(s).digest('hex'), nodeCrypto.createHmac('sha256', 'k').update(s).digest('hex'));
+  }
+  assert.equal(b.randomBytes(4).toString('hex').length, 8);
+  assert.throws(() => b.createCipheriv(), /server/);
+});
+
+test('dispatchLab: same API for server and browser', async () => {
+  const { dispatchLab } = await import('../lib/lab/dispatch.js');
+  const lab = createLab({ dir: tmp(), env: {}, autoDemo: false, demoTickMs: 0, realTickMs: 0 });
+  assert.equal((await dispatchLab(lab, '/api/lab/state')).data.mode, 'demo');
+  assert.equal((await dispatchLab(lab, '/api/lab/mode', { method: 'POST', body: { mode: 'paper' } })).data.mode, 'paper');
+  const live = await dispatchLab(lab, '/api/lab/mode', { method: 'POST', body: { mode: 'live', confirm: 'LIVE' } });
+  assert.equal(live.status, 400);
+  assert.match(live.data.error, /Live terkunci/);
+  assert.equal((await dispatchLab(lab, '/api/lab/nope', { method: 'POST' })).status, 404);
+  assert.equal((await dispatchLab(lab, '/api/lab/run')).status, 404, 'actions need POST');
+  lab.stop();
+});

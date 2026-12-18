@@ -30,7 +30,8 @@ export const STEPS = [
 ];
 
 const SPLIT = 0.7, FINALISTS = 5;
-const tick = () => new Promise(r => setImmediate(r));
+// yield to the event loop between heavy steps (setImmediate in Node, a 0 ms timer in the browser)
+const tick = typeof setImmediate === 'function' ? () => new Promise(r => setImmediate(r)) : () => new Promise(r => setTimeout(r, 0));
 const pct = (v) => `${(v * 100).toFixed(1)}%`;
 
 function technicalSnapshot(bars) {

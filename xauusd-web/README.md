@@ -17,7 +17,7 @@ node xauusd-web/server.js      # lalu buka http://127.0.0.1:8790
 Tidak butuh `npm install` (Node 22+). Tidak butuh login/API key.
 
 ### Versi GitHub Pages (tanpa server)
-`node xauusd-web/build-pages.mjs` membuat `xauusd-web/dist/` (halaman + `lib/`), yang dipublikasikan di branch `gh-pages`. Tanpa server, semua analisa dan backtest berjalan di browser. Feed chart TradingView menolak koneksi dari `github.io`, jadi candle diambil dari **Gate.io XAUT/USDT** (token emas). Harganya bisa selisih beberapa dolar dari XAUUSD broker, tetap bergerak di akhir pekan, dan history-nya ±3 bulan. Backtest di data ini (30 Nov 2026) **negatif** (104 trade, −0.23R/trade), berbeda dengan feed TradingView. Untuk keputusan trading, pakai versi laptop.
+`node xauusd-web/build-pages.mjs` membuat `xauusd-web/dist/` (halaman + `lib/`), yang dipublikasikan di branch `gh-pages`. Tanpa server, semua analisa dan backtest berjalan di browser. Feed chart TradingView menolak koneksi dari `github.io`, jadi candle diambil dari **Gate.io XAUT/USDT** (token emas). Harganya bisa selisih beberapa dolar dari XAUUSD broker, tetap bergerak di akhir pekan, dan history-nya ±3 bulan. Backtest di data ini (30 Nov 2026) **negatif** (104 trade, −0.23R/trade), berbeda dengan feed TradingView. Untuk keputusan trading, pakai versi laptop. Strategy Lab juga ikut di versi ini (lihat bagian Strategy Lab).
 
 ### Versi online
 Dengan `XAU_PUBLIC=1` (otomatis aktif di Replit), server listen di `0.0.0.0:$PORT`, fitur TradingView Desktop dimatikan, hanya feed di dropdown yang diterima, dan hasil analisa per feed di-cache 20 detik. Folder `xauusd-web/` cukup dijalankan sendiri dengan `npm start`.
@@ -73,6 +73,16 @@ node xauusd-web/server.js      # lalu buka http://127.0.0.1:8790/lab.html
 **Alur yang ditampilkan langkah demi langkah:** penyerapan data → ekstraksi riset → indikator teknikal → sentimen → deteksi rezim → pembuatan strategi → backtest & ketahanan (out-of-sample 30%, jitter parameter ±20%, Monte Carlo 400×) → pemeriksaan risiko → voting agen → persetujuan kamu → penerapan → pemantauan langsung. Setiap langkah, "pikiran" agen dan suara agen di-stream real-time ke dashboard.
 
 **Tiap strategi menampilkan:** perkiraan return, drawdown maksimum, Sharpe, win rate, profit factor, tingkat risiko (Rendah/Sedang/Tinggi), rezim terbaik/terburuk, skor ketahanan, suara 9 agen + veto agen risiko, dan penjelasan kenapa strategi itu mungkin berhasil (dengan rujukan riset) beserta risikonya. Tab lain: grafik backtest (harga + pita rezim + trade), kurva ekuitas + drawdown, posisi live dengan rantai keputusan per candle (kenapa entry / tunggu / diblokir), peta riset (makalah → temuan → strategi), dan jejak audit.
+
+### Versi GitHub Pages (tanpa server)
+Lab juga ada di GitHub Pages: **https://osca123-cmd.github.io/tradingview-mcp/lab.html** (link "Strategy Lab →" di halaman utama). Di sana seluruh lab berjalan di browser kamu, tanpa server:
+- **Demo** sama persis dengan versi server.
+- **Paper**: candle nyata 1 jam dari **Gate.io** (emas lewat token XAUT/USDT sebagai proksi XAUUSD, Bitcoin BTC/USDT), eksekusi simulator dengan uang virtual. Pemantauan hanya jalan selama tab terbuka.
+- **Live, kunci API broker/bursa, dan Telegram tidak tersedia**: kunci di browser mudah bocor, dan tab yang ditutup tidak bisa menjaga posisi nyata. Untuk itu pakai versi server di laptop.
+- Agen sentimen abstain (situs berita menolak dibaca langsung dari browser).
+- Strategi, penerapan, dan log audit disimpan di browser (localStorage); tombol "Hapus data lab" ada di tab Risiko & Koneksi.
+
+Build: `node xauusd-web/build-pages.mjs` (menyalin `lib/lab/` dan menambahkan import map yang mengarahkan `node:fs`/`node:path`/`node:crypto` ke pengganti browser di `lib/lab/browser/`).
 
 ### Tiga mode
 | Mode | Data | Eksekusi |

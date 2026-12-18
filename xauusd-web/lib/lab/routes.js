@@ -5,6 +5,7 @@
  * travels in a header, never in a URL.
  */
 import { timingSafeEqual } from 'node:crypto';
+import { dispatchLab } from './dispatch.js';
 
 export function createLabRoutes({ lab, token, local }) {
   const tokenOk = (req) => {
@@ -24,7 +25,6 @@ export function createLabRoutes({ lab, token, local }) {
 
     const post = req.method === 'POST';
     const body = post ? await readJson(req) : {};
-    const ok = (o) => send(res, 200, o);
     const fail = (e, code = 400) => send(res, code, { error: e.message || String(e) });
     try {
       if (p === '/api/lab/stream') {
@@ -36,29 +36,8 @@ export function createLabRoutes({ lab, token, local }) {
         res.on('close', () => { off(); clearInterval(ping); });
         return true;
       }
-      if (p === '/api/lab/state') return ok(lab.snapshot()), true;
-      if (p === '/api/lab/research') return ok(lab.research()), true;
-      if (p === '/api/lab/audit') return ok(lab.audit({ limit: Math.min(500, Number(url.searchParams.get('limit')) || 200) })), true;
-      if (!post) return send(res, 404, { error: 'not found' }), true;
-
-      const id = String(body.id || '');
-      switch (p) {
-        case '/api/lab/run': ok(await lab.runLab({})); break;
-        case '/api/lab/mode': ok(lab.setMode(String(body.mode), { confirm: String(body.confirm || '') })); break;
-        case '/api/lab/approve': ok({ strategy: lab.approve(id) }); break;
-        case '/api/lab/reject': ok({ strategy: lab.reject(id) }); break;
-        case '/api/lab/deploy': { const d = lab.deploy(id, String(body.mode), { confirm: String(body.confirm || '') }); ok({ id: d.id }); break; }
-        case '/api/lab/stop': await lab.stopDeployment(id); ok({ ok: true }); break;
-        case '/api/lab/resume': lab.resumeDeployment(id, 'user', String(body.confirm || '')); ok({ ok: true }); break;
-        case '/api/lab/kill': ok(await lab.engageKill('user', String(body.reason || 'tombol pemutus di dashboard').slice(0, 200))); break;
-        case '/api/lab/kill/reset': ok(lab.resetKill()); break;
-        case '/api/lab/risk': ok(lab.setRisk(body)); break;
-        case '/api/lab/keys': ok({ keys: lab.setKeys(String(body.slot), body.values || {}) }); break;
-        case '/api/lab/keys/remove': ok({ keys: lab.removeKeys(String(body.slot)) }); break;
-        case '/api/lab/keys/test': ok(await lab.testKeys(String(body.slot))); break;
-        case '/api/lab/papers': ok(lab.addPaper(body)); break;
-        default: send(res, 404, { error: 'not found' });
-      }
+      const r = await dispatchLab(lab, p, { method: req.method, body, query: url.searchParams });
+      send(res, r.status, r.data);
     } catch (e) { fail(e); }
     return true;
   };
