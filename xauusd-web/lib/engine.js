@@ -117,6 +117,9 @@ function clusterLevels(levels, tol) {
 }
 
 /** with = trade along the regime, counter = against it, range = either edge of a sideways market. */
+/** Price scale of the instrument: gold = 1 (every absolute constant here is in gold dollars), BTC ≈ 50. */
+const U = (ctx) => ctx.cfg?.unit || 1;
+
 function roleOf(dir, regime) {
   if (regime.type === 'RANGE' || regime.type === 'CHOP') return 'range';
   return (regime.dir === 'up') === (dir === 'buy') ? 'with' : 'counter';
@@ -150,7 +153,7 @@ function candidateZones(dir, ctx) {
   }
   if (regime.type === 'BREAKOUT' && role === 'with') {
     const edgeP = regime.dir === 'up' ? r.high : r.low;
-    const half = Math.max(atrM30 * 0.5, 1.5);
+    const half = Math.max(atrM30 * 0.5, 1.5 * U(ctx));
     const z = { low: edgeP - half, high: edgeP + half, cause: `Retest level breakout ${edgeP.toFixed(2)}`, dir: zoneDir, tf: 'Retest', time: r.from, touches: 0, valid: true, synthetic: true };
     if (isBuy ? z.low < price : z.high > price) cands.push(z);
   }
@@ -203,9 +206,10 @@ function buildPlan(dir, ctx) {
   const backup = pick.find(z => (isBuy ? z.high < zone.low : z.low > zone.high));
 
   // top-down refinement: a wide HTF zone is traded from the freshest M30/M5 order block inside it
-  if (zone.high - zone.low > Math.max(8, atrM30 * 1.2)) {
+  const u = U(ctx);
+  if (zone.high - zone.low > Math.max(8 * u, atrM30 * 1.2)) {
     const inner = [...m30.zones, ...(m5.label === 'M5' ? m5.zones : [])]
-      .filter(z => z.valid && z.dir === zone.dir && z.touches < 2 && z !== zone && z.low >= zone.low - 0.5 && z.high <= zone.high + 0.5 && (z.high - z.low) < (zone.high - zone.low) * 0.6)
+      .filter(z => z.valid && z.dir === zone.dir && z.touches < 2 && z !== zone && z.low >= zone.low - 0.5 * u && z.high <= zone.high + 0.5 * u && (z.high - z.low) < (zone.high - zone.low) * 0.6)
       .filter(z => isBuy ? z.low < price : z.high > price)
       .sort((a, b) => (isBuy ? b.high - a.high : a.low - b.low));
     if (inner.length) {
@@ -219,17 +223,17 @@ function buildPlan(dir, ctx) {
   const w = zone.high - zone.low;
   const near = isBuy ? Math.min(zone.high, price) : Math.max(zone.low, price);
   const span = Math.abs(near - (isBuy ? zone.low : zone.high));
-  const depth = w > 8 ? 0.65 : w > 4 ? 0.5 : 0.35;
+  const depth = w > 8 * u ? 0.65 : w > 4 * u ? 0.5 : 0.35;
   const entry = near - sgnT * span * depth;
-  const scaleIn = (w > 6 || zone.touches > 0)
+  const scaleIn = (w > 6 * u || zone.touches > 0)
     ? [0.15, 0.5, 0.85].map((d, i) => ({ pct: [30, 40, 30][i], price: r2(near - sgnT * span * d) }))
     : null;
 
   // ---- stop loss: wick-proof buffer, wider for narrow zones and hot volatility; beyond the range edge in a range
   const m5bars = m5.bars.slice(-60);
   const avgWick = m5bars.reduce((a, b) => a + (isBuy ? Math.min(b.open, b.close) - b.low : b.high - Math.max(b.open, b.close)), 0) / Math.max(1, m5bars.length);
-  const narrow = w < 6;
-  let buffer = narrow ? Math.max(2, atrM30 * 0.5, avgWick * 2) : Math.max(0.8, atrM30 * 0.25, avgWick);
+  const narrow = w < 6 * u;
+  let buffer = narrow ? Math.max(2 * u, atrM30 * 0.5, avgWick * 2) : Math.max(0.8 * u, atrM30 * 0.25, avgWick);
   if (regime.volatility === 'TINGGI') buffer *= 1.3;
   let slBase = isBuy ? zone.low : zone.high;
   // in a range, a zone hugging the edge puts SL beyond the edge (survives the classic edge sweep)
@@ -267,7 +271,7 @@ function buildPlan(dir, ctx) {
     .filter(c => Math.abs(c.price - entry) > risk * 0.25);
   if (!isBuy) clusters.reverse();
 
-  const front = (p) => p - sgnT * Math.min(0.5, atrM30 * 0.1); // exit a little before the level
+  const front = (p) => p - sgnT * Math.min(0.5 * u, atrM30 * 0.1); // exit a little before the level
   const tp1Min = role === 'with' ? (regime.type === 'TREND' && ctx.cfg.trendTp1Min ? ctx.cfg.trendTp1Min : pb.tp1Min) : 1.5;
   const maxR = regime.type === 'TREND_STRONG' ? 6 : 4.5;
   const tps = [];
@@ -324,7 +328,7 @@ function buildPlan(dir, ctx) {
   if (!viable) { status = 'skip'; statusText = pb.noTrade ? 'TUNGGU — market choppy, tidak ada edge' : 'SKIP — RR tidak memenuhi di kondisi market ini'; }
 
   if (narrow) warnings.push(`Zona sempit (${r2(w)} poin) — rawan stop-hunt, SL diberi buffer ${r2(buffer)} poin.`);
-  if (w > 8) warnings.push(`Zona lebar (${r2(w)} poin) — entry ditaruh ${Math.round(depth * 100)}% ke dalam zona; pertimbangkan scale-in.`);
+  if (w > 8 * u) warnings.push(`Zona lebar (${r2(w)} poin) — entry ditaruh ${Math.round(depth * 100)}% ke dalam zona; pertimbangkan scale-in.`);
   if (zone.touches >= 1) warnings.push(`Zona sudah disentuh ${zone.touches}x — kekuatannya berkurang.`);
   if (regime.volatility === 'TINGGI') warnings.push(`Volatilitas tinggi (ATR ${regime.volRatio.toFixed(1)}× normal) — SL dilebarkan, kecilkan lot.`);
   if (role === 'counter' && pb.counter === 'avoid') warnings.unshift(`MELAWAN ${regime.label} — TIDAK DISARANKAN. Hanya untuk referensi; tunggu tanda pembalikan (CHoCH H4).`);
@@ -410,7 +414,7 @@ export function analyze(series, ratings, symbol, opts = {}) {
   const asia = asianRange(series.m5?.length ? series.m5 : (series.m30 || []));
   if (asia) { levels.push({ name: 'Asia High', price: asia.high, side: 'high' }); levels.push({ name: 'Asia Low', price: asia.low, side: 'low' }); }
   for (const tf of [h4, m30]) for (const p of tf.eq) levels.push({ name: `${p.label} ${tf.label}`, price: p.price, side: p.type, strong: true });
-  const step = 50;
+  const step = cfg.roundStep || 50 * (cfg.unit || 1);
   for (let k = -2; k <= 2; k++) {
     const p = (Math.round(price / step) + k) * step;
     levels.push({ name: `Round ${p}`, price: p, side: p > price ? 'high' : 'low' });

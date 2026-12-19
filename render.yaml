@@ -1,4 +1,4 @@
-# Render blueprint for the XAUUSD Analyzer + Auto Trading web app (xauusd-web/).
+# Render blueprint for the XAUUSD Analyzer + AI Trading Agents (XAUUSD + BTCUSD) web app (xauusd-web/).
 # Dashboard: https://<service>.onrender.com/bot.html — MT5 EA ServerURL: https://<service>.onrender.com/api/bridge/sync
 # Deploy: https://render.com/deploy?repo=https://github.com/Osca123-cmd/tradingview-mcp
 services:
@@ -18,3 +18,8 @@ services:
         value: "1"
       - key: BOT_TOKEN    # auto trading: dashboard login + EA BotToken (Render generates it; copy it from the Environment tab)
         generateValue: true
+      # optional: Telegram signals that survive restarts (fill in Render → Environment)
+      - key: TELEGRAM_BOT_TOKEN
+        sync: false
+      - key: TELEGRAM_CHAT_ID
+        sync: false

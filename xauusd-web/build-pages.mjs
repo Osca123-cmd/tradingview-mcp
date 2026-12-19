@@ -12,6 +12,6 @@ rmSync(dist, { recursive: true, force: true });
 // the auto-trading dashboard needs the server (MT5 bridge), so it stays out of the static site
 cpSync(root + 'public', dist, { recursive: true, filter: (src) => !/[\\/]bot\.(html|js|css)$/.test(src) });
 // desktop.js needs the local CDP bridge; it is never loaded in the browser
-cpSync(root + 'lib', dist + '/lib', { recursive: true, filter: (src) => !src.endsWith('desktop.js') && !src.endsWith('bot.js') });
+cpSync(root + 'lib', dist + '/lib', { recursive: true, filter: (src) => !src.endsWith('desktop.js') && !src.endsWith('bot.js') && !/[\\/]agents([\\/]|$)/.test(src) });
 writeFileSync(dist + '/.nojekyll', '');
 console.log('Static site written to', dist);

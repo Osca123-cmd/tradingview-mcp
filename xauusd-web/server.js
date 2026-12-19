@@ -19,7 +19,8 @@ import { runBacktest } from './lib/backtest.js';
 import { SYMBOLS, shiftSeries, MAX_OFFSET } from './lib/symbols.js';
 import Anthropic from '@anthropic-ai/sdk';
 import { streamAnalysis, describeError, validate, MODEL } from './lib/vision.js';
-import { createBot } from './lib/bot.js';
+import { createHub } from './lib/bot.js';
+import { MARKETS } from './lib/markets.js';
 import { timingSafeEqual } from 'node:crypto';
 
 const PUBLIC_MODE = process.env.XAU_PUBLIC === '1' || !!process.env.REPL_ID;
@@ -35,7 +36,7 @@ const SYMBOL_RE = /^[A-Z0-9_]{1,20}:[A-Z0-9_.!]{1,20}$/;
 // ---- auto trading (MT5 EA bridge). Online mode needs BOT_TOKEN, since the page and the EA reach it over the internet.
 const LOOPBACK = ['127.0.0.1', '::1', 'localhost'].includes(HOST);
 const bot = PUBLIC_MODE && !process.env.BOT_TOKEN ? null
-  : createBot({ dir: process.env.BOT_DIR || join(dirname(fileURLToPath(import.meta.url)), '.bot') });
+  : createHub({ dir: process.env.BOT_DIR || join(dirname(fileURLToPath(import.meta.url)), '.bot') });
 // MT5's WebRequest only reaches ports 80 / 443, so the EA gets its own listener on 80 (BRIDGE_PORT=0 turns it off)
 const BRIDGE_PORT = Number(process.env.BRIDGE_PORT ?? (PUBLIC_MODE ? 0 : 80));
 
@@ -144,11 +145,32 @@ async function handleBot(req, res, url) {
   else if (p === '/api/bot/status') send(res, 200, { ...bot.status({ withToken: local }), bridgePort: BRIDGE_PORT, local });
   else if (p === '/api/bot/settings' && req.method === 'POST') {
     const body = await readJson(req);
-    if (PUBLIC_MODE && body.feed && !SYMBOLS.some(x => x.id === body.feed)) send(res, 400, { error: 'Feed tidak ada di daftar' });
-    else send(res, 200, { settings: bot.updateSettings(body) });
+    const m = body.market && MARKETS[body.market];
+    if (body.market && !m) send(res, 400, { error: 'Market tidak dikenal' });
+    else if (PUBLIC_MODE && m && body.feed && !m.feeds.includes(body.feed)) send(res, 400, { error: 'Feed tidak ada di daftar' });
+    else send(res, 200, { ok: true, status: bot.updateSettings(body) });
   }
-  else if (p === '/api/bot/close-all' && req.method === 'POST') { bot.closeAll(); send(res, 200, { ok: true }); }
-  else if (p === '/api/bot/analyze' && req.method === 'POST') { await bot.analyzeNow(); send(res, 200, { ok: true }); }
+  else if (p === '/api/bot/close-all' && req.method === 'POST') {
+    const body = await readJson(req);
+    bot.closeAll(MARKETS[body.market] ? body.market : undefined);
+    send(res, 200, { ok: true });
+  }
+  else if (p === '/api/bot/analyze' && req.method === 'POST') {
+    const body = await readJson(req);
+    await bot.analyzeNow(MARKETS[body.market] ? body.market : undefined);
+    send(res, 200, { ok: true });
+  }
+  else if (p === '/api/bot/telegram-test' && req.method === 'POST') {
+    try { await bot.testTelegram(); send(res, 200, { ok: true }); } catch (e) { send(res, 400, { error: `Telegram: ${e.message}` }); }
+  }
+  else if (p === '/api/bot/journal') {
+    const market = url.searchParams.get('market');
+    send(res, 200, { stats: bot.journal.stats(MARKETS[market] ? market : undefined), rows: bot.journal.list({ market: MARKETS[market] ? market : undefined, limit: 500 }) });
+  }
+  else if (p === '/api/bot/journal.csv') {
+    res.writeHead(200, { 'Content-Type': 'text/csv; charset=utf-8', 'Content-Disposition': 'attachment; filename="jurnal-trading.csv"', 'Cache-Control': 'no-store' });
+    res.end('\ufeff' + bot.journal.csv());
+  }
   else send(res, 404, { error: 'not found' });
   return true;
 }
@@ -248,7 +270,7 @@ const server = http.createServer(async (req, res) => {
 
 server.listen(PORT, HOST, () => {
   console.log(`XAUUSD Analyzer jalan di http://${HOST}:${PORT}${PUBLIC_MODE ? ' (mode online)' : ''}`);
-  if (bot) console.log(`Auto trading: http://${HOST === '0.0.0.0' ? '127.0.0.1' : HOST}:${PORT}/bot.html`);
+  if (bot) console.log(`AI Trading Agents (XAUUSD + BTCUSD): http://${HOST === '0.0.0.0' ? '127.0.0.1' : HOST}:${PORT}/bot.html`);
 });
 
 if (bot && BRIDGE_PORT && BRIDGE_PORT !== PORT) {

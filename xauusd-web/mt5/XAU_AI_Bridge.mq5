@@ -1,6 +1,10 @@
 //+------------------------------------------------------------------+
 //| XAU_AI_Bridge.mq5                                                 |
-//| Penghubung MetaTrader 5 <-> web XAUUSD AI Auto Trading            |
+//| Penghubung MetaTrader 5 <-> AI Trading Agents (XAUUSD + BTCUSD)   |
+//|                                                                   |
+//| Pasang 1 EA per chart: satu di chart XAUUSD (Magic 240777), satu  |
+//| di chart BTCUSD (Magic 240778). Server mengenali market dari nama |
+//| simbol (XAU/GOLD, BTC/BITCOIN) atau dari input Market.            |
 //|                                                                   |
 //| EA ini TIDAK menganalisa apa pun. Setiap beberapa detik ia        |
 //| mengirim info akun, harga XAUUSD, posisi & order ke web, lalu     |
@@ -18,14 +22,15 @@
 //| (mis. http://127.0.0.1). WebRequest MT5 hanya bisa port 80/443.   |
 //+------------------------------------------------------------------+
 #property copyright "XAUUSD AI Auto Trading"
-#property version   "1.00"
+#property version   "2.00"
 
 #include <Trade\Trade.mqh>
 
 input string ServerURL        = "http://127.0.0.1/api/bridge/sync"; // Alamat bridge (lihat dashboard)
 input string BotToken         = "";       // Token dari dashboard web
 input string TradeSymbol      = "";       // Kosong = simbol chart (XAUUSD / XAUUSDm / GOLD ...)
-input long   MagicNumber      = 240777;   // Harus sama dengan dashboard
+input string Market           = "";       // Kosong = otomatis dari simbol; atau XAUUSD / BTCUSD
+input long   MagicNumber      = 240777;   // XAUUSD 240777, BTCUSD 240778 (harus sama dengan dashboard)
 input int    PollSeconds      = 2;        // Interval sinkron
 input int    SlippagePoints   = 50;       // Deviasi maks order market (point)
 input bool   AllowRealAccount = false;    // Kunci demo: false = akun real TIDAK boleh dibuka posisi
@@ -39,6 +44,8 @@ string   g_done[];          // id perintah yang sudah dijalankan (anti dobel)
 string   g_lastError = "";
 datetime g_lastOk = 0;
 int      g_okCount = 0;
+
+string ClosedDeals(const int dg); // didefinisikan di bawah
 
 //+------------------------------------------------------------------+
 int OnInit()
@@ -127,7 +134,7 @@ string BuildBody()
                        && AccountInfoInteger(ACCOUNT_TRADE_ALLOWED) && AccountInfoInteger(ACCOUNT_TRADE_EXPERT);
 
    string s = "{";
-   s += "\"ea\":{\"version\":\"1.00\",\"magic\":" + IntegerToString(MagicNumber) + ",\"allow_real\":" + B(AllowRealAccount) + "},";
+   s += "\"ea\":{\"version\":\"2.00\",\"market\":" + J(Market) + ",\"magic\":" + IntegerToString(MagicNumber) + ",\"allow_real\":" + B(AllowRealAccount) + "},";
    s += "\"account\":{";
    s += "\"login\":" + IntegerToString(AccountInfoInteger(ACCOUNT_LOGIN));
    s += ",\"server\":" + J(AccountInfoString(ACCOUNT_SERVER));
@@ -211,11 +218,51 @@ string BuildBody()
         }
      }
    s += "\"today\":{\"closed_profit\":" + N(closed) + ",\"deals\":" + IntegerToString(deals) + "},";
+   s += "\"closed\":" + ClosedDeals(dg) + ",";
 
    s += "\"results\":[";
    for(int i = 0; i < ArraySize(g_results); i++) s += (i > 0 ? "," : "") + g_results[i];
    s += "]}";
    return(s);
+  }
+
+//+------------------------------------------------------------------+
+//| Deal penutupan posisi bot (3 hari terakhir): dipakai server untuk |
+//| mencatat hasil setup (TP / SL / ditutup) dan profit di jurnal.     |
+//+------------------------------------------------------------------+
+string DealReason(const long r)
+  {
+   if(r == DEAL_REASON_TP) return("TP");
+   if(r == DEAL_REASON_SL) return("SL");
+   if(r == DEAL_REASON_SO) return("SO");
+   if(r == DEAL_REASON_EXPERT) return("EXPERT");
+   return("CLIENT");
+  }
+string ClosedDeals(const int dg)
+  {
+   string s = "[";
+   int n = 0;
+   datetime now = TimeTradeServer();
+   if(HistorySelect(now - 3 * 86400, now + 60))
+     {
+      for(int i = HistoryDealsTotal() - 1; i >= 0 && n < 60; i--)
+        {
+         ulong d = HistoryDealGetTicket(i);
+         if(HistoryDealGetInteger(d, DEAL_MAGIC) != MagicNumber || HistoryDealGetString(d, DEAL_SYMBOL) != g_sym) continue;
+         long entry = HistoryDealGetInteger(d, DEAL_ENTRY);
+         if(entry != DEAL_ENTRY_OUT && entry != DEAL_ENTRY_INOUT && entry != DEAL_ENTRY_OUT_BY) continue;
+         if(n++ > 0) s += ",";
+         s += "{\"deal\":" + IntegerToString((long)d);
+         s += ",\"position\":" + IntegerToString(HistoryDealGetInteger(d, DEAL_POSITION_ID));
+         s += ",\"price\":" + N(HistoryDealGetDouble(d, DEAL_PRICE), dg);
+         s += ",\"profit\":" + N(HistoryDealGetDouble(d, DEAL_PROFIT));
+         s += ",\"swap\":" + N(HistoryDealGetDouble(d, DEAL_SWAP));
+         s += ",\"commission\":" + N(HistoryDealGetDouble(d, DEAL_COMMISSION));
+         s += ",\"reason\":" + J(DealReason(HistoryDealGetInteger(d, DEAL_REASON)));
+         s += ",\"time\":" + IntegerToString((long)HistoryDealGetInteger(d, DEAL_TIME) - (long)(TimeTradeServer() - TimeGMT())) + "}";
+        }
+     }
+   return(s + "]");
   }
 
 //+------------------------------------------------------------------+
@@ -376,7 +423,7 @@ void RunCommand(const string line)
 //+------------------------------------------------------------------+
 void ShowStatus()
   {
-   string s = "XAU AI Bridge  |  " + g_sym + "  |  akun " + TradeModeText();
+   string s = "AI Trading Agents Bridge  |  " + g_sym + "  |  magic " + IntegerToString(MagicNumber) + "  |  akun " + TradeModeText();
    if(!IsDemo() && !AllowRealAccount) s += " (KUNCI DEMO: tidak buka posisi)";
    if(!IsHedging()) s += " (NETTING: layer butuh akun hedging)";
    s += "\nServer: " + ServerURL;

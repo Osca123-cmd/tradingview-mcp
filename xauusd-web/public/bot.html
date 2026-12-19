@@ -3,27 +3,28 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>XAUUSD AI Auto Trading</title>
+  <title>AI Trading Agents — XAUUSD · BTCUSD</title>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="style.css">
   <link rel="stylesheet" href="bot.css">
-  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='7' fill='%23e9b949'/><text x='16' y='22' font-size='14' font-family='Arial' font-weight='700' text-anchor='middle' fill='%230b0d10'>Au</text></svg>">
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='7' fill='%23e9b949'/><text x='16' y='22' font-size='14' font-family='Arial' font-weight='700' text-anchor='middle' fill='%230b0d10'>AI</text></svg>">
 </head>
 <body>
   <header class="top">
     <div class="brand">
-      <div class="logo">Au</div>
+      <div class="logo">AI</div>
       <div>
-        <div class="brand-title">XAUUSD AI Auto Trading</div>
-        <div class="brand-sub">MetaTrader 5 · maks 5 layer × 0.02 lot · RR diatur AI per kondisi market</div>
+        <div class="brand-title">AI Trading Agents</div>
+        <div class="brand-sub">XAUUSD · BTCUSD · 4 agent · MetaTrader 5 + Telegram</div>
       </div>
     </div>
     <div class="controls">
       <a class="nav-link" href="index.html">AI Analyst</a>
       <a class="nav-link" href="market.html">Analisa kuantitatif</a>
-      <div id="eaPill" class="pill pill-off"><span class="dot"></span><span id="eaText">EA belum terhubung</span></div>
+      <button id="notifBtn" class="btn-ghost subtle" type="button">🔔 Aktifkan notifikasi browser</button>
+      <div id="eaPills" class="ea-pills"></div>
     </div>
   </header>
 
@@ -36,12 +37,14 @@
 
     <div id="err" class="error hidden"></div>
 
-    <!-- account + switch -->
+    <nav id="tabs" class="mtabs" role="tablist"></nav>
+
+    <!-- account + switch of the selected market -->
     <section class="hero bot-hero">
       <div>
         <div class="label">Akun MT5</div>
         <div id="accMode" class="acc-mode">—</div>
-        <div id="accLine" class="small muted">Pasang EA dulu (lihat bawah)</div>
+        <div id="accLine" class="small muted">Pasang EA di chart market ini (lihat bawah)</div>
       </div>
       <div>
         <div class="label">Balance · Equity</div>
@@ -49,25 +52,47 @@
         <div class="small muted mono" id="accToday">—</div>
       </div>
       <div>
-        <div class="label">XAUUSD broker</div>
+        <div class="label" id="pxLabel">Harga broker</div>
         <div class="mono price" id="px">—</div>
         <div class="small muted mono" id="spread">—</div>
       </div>
       <div class="switch-box">
-        <div class="label">Bot</div>
+        <div class="label">Agent <span id="modeTag" class="mode-tag">OFF</span></div>
         <label class="switch"><input id="enabled" type="checkbox"><span class="slider"></span><b id="enabledText">OFF</b></label>
+        <label class="toggle small"><input id="autoTrade" type="checkbox"> Auto trade di MT5 (mati = sinyal saja)</label>
         <div id="botStatus" class="bot-status">—</div>
-        <button id="killBtn" class="btn-danger">■ Tutup semua posisi bot</button>
+        <button id="killBtn" class="btn-danger">■ Tutup semua posisi bot (market ini)</button>
+      </div>
+    </section>
+
+    <!-- the four agents -->
+    <section class="agents">
+      <div class="card agent">
+        <div class="agent-head"><span class="agent-no">1</span><div><div class="card-title">Analis market</div><div class="small muted">Kondisi + cari setup valid</div></div>
+          <button id="refreshBtn" class="btn-ghost subtle mini">↻</button></div>
+        <div id="agent1" class="small muted">Belum ada analisa.</div>
+      </div>
+      <div class="card agent">
+        <div class="agent-head"><span class="agent-no">2</span><div><div class="card-title">Pemantau setup</div><div class="small muted">TP1 → SL+ · TP2 → SL ke TP1 · TP3 = WIN</div></div></div>
+        <div id="agent2" class="small muted">Tidak ada setup aktif.</div>
+      </div>
+      <div class="card agent">
+        <div class="agent-head"><span class="agent-no">3</span><div><div class="card-title">Jurnal</div><div class="small muted">Hasil + alasan tiap setup</div></div></div>
+        <div id="agent3" class="small muted">Belum ada catatan.</div>
+      </div>
+      <div class="card agent">
+        <div class="agent-head"><span class="agent-no">4</span><div><div class="card-title">Pemantau berita</div><div class="small muted" id="newsRule">Stop 15 menit sebelum news besar</div></div></div>
+        <div id="agent4" class="small muted">Memuat kalender…</div>
       </div>
     </section>
 
     <section class="grid2">
       <div class="card">
-        <div class="card-head"><div class="card-title">Keputusan AI sekarang</div><button id="refreshBtn" class="btn-ghost subtle">↻ Analisa ulang</button></div>
-        <div id="ai" class="muted small">Belum ada analisa — nyalakan bot atau klik Analisa ulang (butuh EA terhubung untuk harga broker).</div>
+        <div class="card-head"><div class="card-title">Sinyal terbaru</div><span class="small muted">browser + Telegram</span></div>
+        <div id="signals" class="signals small muted">Belum ada sinyal</div>
       </div>
       <div class="card">
-        <div class="card-title">Layer bot (posisi + order)</div>
+        <div class="card-title">Layer bot di MT5 (posisi + order)</div>
         <div class="table-wrap"><table class="layers">
           <thead><tr><th>Layer</th><th>Tipe</th><th>Lot</th><th>Harga</th><th>SL</th><th>TP</th><th>P/L</th></tr></thead>
           <tbody id="layers"><tr><td colspan="7" class="muted">Belum ada</td></tr></tbody>
@@ -76,9 +101,25 @@
       </div>
     </section>
 
+    <section class="card">
+      <div class="card-head">
+        <div class="card-title">Jurnal trading (Agent 3)</div>
+        <div class="row-gap">
+          <select id="jFilter" class="mini-select"><option value="">Semua market</option></select>
+          <button id="csvBtn" class="btn-ghost subtle mini" type="button">⬇ Download CSV</button>
+        </div>
+      </div>
+      <div id="jStats" class="jstats small"></div>
+      <div class="table-wrap"><table class="layers journal">
+        <thead><tr><th>Waktu</th><th>Market</th><th>Arah</th><th>Kondisi</th><th>Entry</th><th>SL</th><th>TP1 / TP2 / TP3</th><th>Hasil</th><th>R</th><th>P/L</th></tr></thead>
+        <tbody id="journal"><tr><td colspan="10" class="muted">Belum ada</td></tr></tbody>
+      </table></div>
+      <p class="small muted">Klik baris untuk melihat alasan setup diambil dan timeline-nya. Win rate dihitung dari setup yang terisi (WIN, profit TP1, BE+ vs LOSS).</p>
+    </section>
+
     <section class="grid2">
       <div class="card">
-        <div class="card-title">Pengaturan</div>
+        <div class="card-title">Pengaturan <span id="setMarket"></span></div>
         <form id="settings" class="settings">
           <label class="field">Feed analisa
             <select name="feed" id="feed"></select></label>
@@ -91,25 +132,53 @@
           <label class="field">Stop harian (% rugi)
             <input name="dailyLossPct" type="number" min="1" max="50" step="0.5"></label>
           <label class="field">Spread maks ($)
-            <input name="maxSpread" type="number" min="0.1" max="5" step="0.1"></label>
+            <input name="maxSpread" type="number" min="0.1" step="0.1"></label>
           <label class="field">Pending kedaluwarsa (jam)
             <input name="orderTtlH" type="number" min="1" max="72" step="1"></label>
           <label class="field">Tahan posisi maks (jam)
             <input name="maxHoldH" type="number" min="1" max="168" step="1"></label>
+          <label class="field">SL+ setelah TP1 (× risiko)
+            <input name="slPlusR" type="number" min="0" max="0.5" step="0.05"></label>
           <label class="field">Magic number
             <input name="magic" type="number" min="1" step="1"></label>
           <label class="toggle real"><input name="allowReal" type="checkbox"> Izinkan akun REAL <span id="realNote" class="small muted"></span></label>
           <div class="settings-foot"><button class="btn-gold" type="submit">Simpan</button><span id="saved" class="small muted"></span></div>
         </form>
-        <p class="small muted">Risiko total dihitung kalau semua layer kena SL. Kalau melebihi batas, layer paling dangkal tidak dipasang (lot tidak pernah dinaikkan).</p>
+        <p class="small muted">Risiko total dihitung kalau semua layer kena SL. Kalau melebihi batas, layer paling dangkal tidak dipasang (lot tidak pernah dinaikkan). Semua layer punya TP broker di TP3; TP1/TP2 dikelola Agent 2.</p>
       </div>
 
+      <div class="card">
+        <div class="card-title">News &amp; Telegram (semua market)</div>
+        <form id="globalForm" class="settings">
+          <label class="field">Stop sebelum news (menit, min 15)
+            <input name="minutesBefore" type="number" min="15" max="120" step="1"></label>
+          <label class="field">Lanjut setelah news (menit)
+            <input name="minutesAfter" type="number" min="0" max="120" step="1"></label>
+          <label class="field">Zona waktu
+            <input name="timeZone" type="text" placeholder="Asia/Jakarta"></label>
+          <label class="toggle"><input name="enabled" type="checkbox"> Filter news aktif</label>
+          <label class="toggle"><input name="includeMedium" type="checkbox"> Termasuk news medium</label>
+          <label class="toggle"><input name="closePositions" type="checkbox"> Tutup posisi yang belum TP1 saat news</label>
+          <label class="toggle"><input name="required" type="checkbox"> Tahan trading kalau kalender gagal dimuat</label>
+          <div class="divider"></div>
+          <label class="toggle"><input name="tgEnabled" type="checkbox"> Kirim sinyal ke Telegram</label>
+          <label class="field">Bot token (dari @BotFather)
+            <input name="tgToken" type="password" autocomplete="off" placeholder="kosong = tidak diubah"></label>
+          <label class="field">Chat ID (dari @userinfobot)
+            <input name="tgChat" type="text" autocomplete="off" placeholder="123456789"></label>
+          <div class="settings-foot"><button class="btn-gold" type="submit">Simpan</button><button id="tgTest" class="btn-ghost" type="button">Tes Telegram</button><span id="gSaved" class="small muted"></span></div>
+        </form>
+        <p class="small muted" id="tgNote">Buat bot di Telegram lewat @BotFather, kirim pesan apa saja ke bot kamu, lalu isi token + chat ID di sini.</p>
+      </div>
+    </section>
+
+    <section class="grid2">
       <div class="card">
         <div class="card-title">Pasang EA di MetaTrader 5</div>
         <ol class="steps">
           <li>Salin <code>xauusd-web/mt5/XAU_AI_Bridge.mq5</code> ke <b>File → Open Data Folder → MQL5/Experts</b>, lalu compile (F7) di MetaEditor.</li>
           <li><b>Tools → Options → Expert Advisors</b>: centang <i>Allow algorithmic trading</i> dan <i>Allow WebRequest for listed URL</i>, tambahkan <code id="urlBase">http://127.0.0.1</code>.</li>
-          <li>Buka chart <b>XAUUSD</b> (nama simbol broker boleh beda, mis. XAUUSDm / GOLD), seret EA ke chart, isi input:
+          <li>Buka chart <b>XAUUSD</b> dan chart <b>BTCUSD</b> (nama simbol broker boleh beda: XAUUSDm, GOLD, BTCUSDm…). Seret EA ke <b>masing-masing</b> chart, isi input:
             <div class="kv2"><span>ServerURL</span><code id="bridgeUrl">—</code><button class="copy" data-copy="bridgeUrl">salin</button></div>
             <div class="kv2"><span>BotToken</span><code id="token">—</code><button class="copy" data-copy="token">salin</button></div>
             <div class="kv2"><span>MagicNumber</span><code id="magicShow">—</code><span></span></div>
@@ -118,17 +187,10 @@
           <li>Tombol <b>Algo Trading</b> di MT5 harus hijau. Status koneksi muncul di pojok kiri atas chart dan di header halaman ini.</li>
         </ol>
       </div>
-    </section>
-
-    <section class="grid2">
       <div class="card">
-        <div class="card-title">Log</div>
+        <div class="card-title">Log agent</div>
         <div id="log" class="log mono small"></div>
-      </div>
-      <div class="card">
-        <div class="card-title">Riwayat setup</div>
-        <div id="history" class="small muted">Belum ada</div>
-        <p class="disclaimer small muted">Bot otomatis berbasis aturan analyzer (SMC + kondisi market). Hasil backtest masa lalu tipis dan tidak menjamin hasil ke depan. Jalankan di akun demo dulu minimal beberapa minggu sebelum mempertimbangkan uang sungguhan.</p>
+        <p class="disclaimer small muted">Agent berbasis aturan analyzer (SMC + kondisi market). Backtest masa lalu tipis dan tidak menjamin hasil ke depan; untuk BTCUSD belum ada backtest sama sekali. Jalankan di akun demo minimal beberapa minggu sebelum mempertimbangkan uang sungguhan.</p>
       </div>
     </section>
   </main>
